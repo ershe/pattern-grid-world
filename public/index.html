@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pattern Grid World — Triangles</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body class="h-screen flex flex-col overflow-hidden bg-black text-white/90 text-base">
+    <header class="shrink-0 flex flex-col gap-3 p-4 sm:px-6 bg-white/10 transition-colors hover:bg-white/15">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-white">Triangles</h1>
+        <p id="status-message" class="text-base text-white/85" role="status" aria-live="polite"></p>
+      </div>
+
+      <nav class="flex flex-row flex-wrap items-center gap-3" aria-label="Pattern controls">
+        <button
+          id="save-pattern"
+          type="button"
+          class="px-4 py-2 text-base sm:text-lg font-medium bg-white/15 text-white hover:bg-white/25 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+          Save Pattern
+        </button>
+        <button
+          id="toggle-patterns"
+          type="button"
+          aria-expanded="false"
+          aria-controls="pattern-list"
+          class="px-4 py-2 text-base sm:text-lg font-medium text-white border-2 border-white/25 hover:border-white/50 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+          Patterns
+        </button>
+        <button
+          id="clear-pattern"
+          type="button"
+          class="px-4 py-2 text-base sm:text-lg font-medium text-white border-2 border-white/25 hover:border-white/50 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+          Clear
+        </button>
+
+        <div
+          id="live-stats"
+          class="hidden flex flex-row items-center gap-3 px-3 py-1.5 rounded bg-white/10 border border-white/20 text-sm sm:text-base font-medium tabular-nums text-white/90">
+          <span id="live-clock" aria-label="Elapsed time">0.0s</span>
+          <span class="text-white/30" aria-hidden="true">|</span>
+          <span id="live-triggers" aria-label="Trigger count">0 triggers</span>
+        </div>
+
+        <div
+          id="grid-size-selector"
+          role="group"
+          aria-label="Grid size"
+          class="ml-auto flex flex-row flex-wrap items-center gap-1.5">
+          <button type="button" data-grid-side="4" aria-pressed="false" class="grid-size-btn px-3 py-2 text-sm sm:text-base font-medium text-white/90 border border-white/25 rounded hover:border-white/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">4×4</button>
+          <button type="button" data-grid-side="6" aria-pressed="false" class="grid-size-btn px-3 py-2 text-sm sm:text-base font-medium text-white/90 border border-white/25 rounded hover:border-white/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">6×6</button>
+          <button type="button" data-grid-side="8" aria-pressed="true" class="grid-size-btn px-3 py-2 text-sm sm:text-base font-medium text-white border border-white/50 rounded hover:border-white/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors bg-white/25">8×8</button>
+          <button type="button" data-grid-side="12" aria-pressed="false" class="grid-size-btn px-3 py-2 text-sm sm:text-base font-medium text-white/90 border border-white/25 rounded hover:border-white/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">12×12</button>
+          <button type="button" data-grid-side="16" aria-pressed="false" class="grid-size-btn px-3 py-2 text-sm sm:text-base font-medium text-white/90 border border-white/25 rounded hover:border-white/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">16×16</button>
+        </div>
+      </nav>
+
+      <ul id="pattern-list" class="hidden flex-col gap-1.5 pt-2 border-t border-white/15 max-h-56 overflow-y-auto"></ul>
+    </header>
+
+    <main class="triangle-stage relative flex-1 min-h-0 flex items-center justify-center">
+      <section
+        id="triangle-grid"
+        aria-label="Triangle pattern grid"
+        class="triangle-grid hover:bg-white/5 transition-colors">
+      </section>
+    </main>
+
+    <dialog
+      id="achievement-dialog"
+      aria-labelledby="achievement-heading"
+      class="achievement-dialog m-auto rounded-xl bg-zinc-950/95 text-white border border-white/25 p-6 sm:p-7 shadow-2xl max-w-md w-[92vw]">
+      <div class="flex flex-col gap-4">
+        <p class="text-sm sm:text-base uppercase tracking-widest text-amber-300 font-semibold">Congratulations!</p>
+        <h2 id="achievement-heading" class="text-2xl sm:text-3xl font-bold text-white leading-tight"></h2>
+        <dl class="grid grid-cols-2 gap-3 text-base bg-white/5 rounded-lg p-4 border border-white/15">
+          <dt class="text-white/80">Grid Size</dt>
+          <dd id="achievement-grid-size" class="text-right font-semibold text-white"></dd>
+          <dt class="text-white/80">Completion Time</dt>
+          <dd id="achievement-duration" class="text-right font-semibold text-amber-300"></dd>
+          <dt class="text-white/80">Triggers</dt>
+          <dd id="achievement-triggers" class="text-right font-semibold text-sky-300"></dd>
+          <dt class="text-white/80">Archive</dt>
+          <dd class="text-right font-semibold text-emerald-300">Auto-saved</dd>
+        </dl>
+        <button
+          id="close-achievement-dialog"
+          type="button"
+          class="mt-1 w-full py-2.5 px-4 rounded-lg bg-white/20 hover:bg-white/30 text-base sm:text-lg font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+          Start New Grid
+        </button>
+      </div>
+    </dialog>
+
+    <script src="/js/synergy.js"></script>
+    <script src="/js/app.js"></script>
+  </body>
+</html>
