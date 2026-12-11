@@ -1,15 +1,13 @@
-const path = require("node:path");
 const { openDatabase, initSchema, closeDatabase } = require("./db");
 const { createApp } = require("./app");
 
 const DEFAULT_PORT = 3000;
-const DEFAULT_DB_PATH = path.resolve(__dirname, "../../data/triangle.db");
 
 async function main() {
   const port = Number(process.env.PORT) || DEFAULT_PORT;
-  const dbPath = process.env.DB_PATH || DEFAULT_DB_PATH;
+  const databaseUrl = process.env.DATABASE_URL;
 
-  const db = await openDatabase(dbPath);
+  const db = await openDatabase(databaseUrl);
   await initSchema(db);
 
   const app = createApp({ db });

@@ -65,7 +65,7 @@ function validateStatePayload(body, getNow) {
 
 /**
  * Creates the API router for saved triangle grid patterns.
- * @param {{ db: import("sqlite3").Database, getNow?: () => Date }} deps
+ * @param {{ db: import("@neondatabase/serverless").NeonQueryFunction<false, false>, getNow?: () => Date }} deps
  * @returns {express.Router}
  */
 function createStatesRouter({ db, getNow = () => new Date() }) {

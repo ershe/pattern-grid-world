@@ -1,10 +1,8 @@
-const fs = require("node:fs");
-const path = require("node:path");
-const sqlite3 = require("sqlite3").verbose();
+const { neon } = require("@neondatabase/serverless");
 
 const CREATE_STATE_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS statetb (
-    id INTEGER PRIMARY KEY,
+    id SERIAL PRIMARY KEY,
     state TEXT NOT NULL,
     date_created TEXT NOT NULL,
     achievement TEXT,
@@ -16,7 +14,7 @@ const CREATE_STATE_TABLE_SQL = `
 const SELECT_ALL_STATES_SQL =
   "SELECT id, state, date_created, achievement, duration_ms, triggers FROM statetb ORDER BY id DESC";
 const INSERT_STATE_SQL =
-  "INSERT INTO statetb (state, date_created, achievement, duration_ms, triggers) VALUES (?, ?, ?, ?, ?)";
+  "INSERT INTO statetb (state, date_created, achievement, duration_ms, triggers) VALUES ($1, $2, $3, $4, $5) RETURNING id";
 
 const OPTIONAL_COLUMNS = [
   { name: "achievement", definition: "TEXT" },
@@ -25,118 +23,62 @@ const OPTIONAL_COLUMNS = [
 ];
 
 /**
- * Opens a SQLite database connection. Creates the parent directory if needed.
- * @param {string} dbPath
- * @returns {Promise<sqlite3.Database>}
+ * Creates a Neon serverless Postgres query client.
+ * @param {string} connectionString
+ * @returns {Promise<import("@neondatabase/serverless").NeonQueryFunction<false, false>>}
  */
-function openDatabase(dbPath) {
-  if (dbPath !== ":memory:") {
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+async function openDatabase(connectionString) {
+  if (typeof connectionString !== "string" || connectionString.trim().length === 0) {
+    throw new Error("DATABASE_URL is required to connect to Neon Postgres.");
   }
-
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(dbPath, (err) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve(db);
-    });
-  });
-}
-
-function runSql(db, sql) {
-  return new Promise((resolve, reject) => {
-    db.run(sql, (err) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve();
-    });
-  });
+  return neon(connectionString.trim());
 }
 
 /**
  * Ensures the pattern state table and optional metadata columns exist.
- * @param {sqlite3.Database} db
+ * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
  * @returns {Promise<void>}
  */
 async function initSchema(db) {
-  await runSql(db, CREATE_STATE_TABLE_SQL);
+  await db.query(CREATE_STATE_TABLE_SQL);
 
-  const columns = await new Promise((resolve, reject) => {
-    db.all("PRAGMA table_info(statetb)", [], (err, rows) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve(rows);
-    });
-  });
-
-  const existingNames = new Set(columns.map((col) => col.name));
   for (const col of OPTIONAL_COLUMNS) {
-    if (!existingNames.has(col.name)) {
-      await runSql(db, `ALTER TABLE statetb ADD COLUMN ${col.name} ${col.definition}`);
-    }
+    await db.query(`ALTER TABLE statetb ADD COLUMN IF NOT EXISTS ${col.name} ${col.definition}`);
   }
 }
 
 /**
  * Lists all saved pattern states, newest first.
- * @param {sqlite3.Database} db
- * @returns {Promise<Array<{ id: number, state: string, date_created: string }>>}
+ * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
+ * @returns {Promise<Array<{ id: number, state: string, date_created: string, achievement: string | null, duration_ms: number | null, triggers: number | null }>>}
  */
-function listStates(db) {
-  return new Promise((resolve, reject) => {
-    db.all(SELECT_ALL_STATES_SQL, [], (err, rows) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve(rows);
-    });
-  });
+async function listStates(db) {
+  return db.query(SELECT_ALL_STATES_SQL);
 }
 
 /**
  * Inserts a new pattern state row.
- * @param {sqlite3.Database} db
+ * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
  * @param {{ state: string, dateCreated: string, achievement?: string | null, durationMs?: number | null, triggers?: number | null }} entry
  * @returns {Promise<{ id: number }>}
  */
-function createState(db, { state, dateCreated, achievement = null, durationMs = null, triggers = null }) {
-  return new Promise((resolve, reject) => {
-    db.run(
-      INSERT_STATE_SQL,
-      [state, dateCreated, achievement, durationMs, triggers],
-      function onInsert(err) {
-        if (err) {
-          reject(err);
-          return;
-        }
-        resolve({ id: this.lastID });
-      }
-    );
-  });
+async function createState(db, { state, dateCreated, achievement = null, durationMs = null, triggers = null }) {
+  const rows = await db.query(INSERT_STATE_SQL, [
+    state,
+    dateCreated,
+    achievement,
+    durationMs,
+    triggers,
+  ]);
+  return { id: rows[0].id };
 }
 
 /**
- * Closes the SQLite database connection.
- * @param {sqlite3.Database} db
+ * No-op close helper kept for symmetry; Neon HTTP queries are stateless.
  * @returns {Promise<void>}
  */
-function closeDatabase(db) {
-  return new Promise((resolve, reject) => {
-    db.close((err) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve();
-    });
-  });
+async function closeDatabase() {
+  return Promise.resolve();
 }
 
 module.exports = {

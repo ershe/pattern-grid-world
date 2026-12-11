@@ -6,7 +6,7 @@ const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, "../../public");
 
 /**
  * Builds the Express application with injected dependencies.
- * @param {{ db: import("sqlite3").Database, publicDir?: string, getNow?: () => Date }} options
+ * @param {{ db: import("@neondatabase/serverless").NeonQueryFunction<false, false>, publicDir?: string, getNow?: () => Date }} options
  * @returns {express.Express}
  */
 function createApp({ db, publicDir = DEFAULT_PUBLIC_DIR, getNow = () => new Date() }) {

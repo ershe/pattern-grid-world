@@ -1,12 +1,48 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { openDatabase, initSchema, closeDatabase } = require("../src/server/db");
+const { openDatabase } = require("../src/server/db");
 const { createApp } = require("../src/server/app");
 const { validateStatePayload } = require("../src/server/routes");
 
 const FIXED_DATE = new Date(2026, 0, 2, 3, 4, 5);
 const VALID_STATE = "0 1 2 3 4 0 1 2 3 4 0 1 2 3 4 0";
+
+/**
+ * In-memory query stub matching Neon's `sql.query(text, params)` interface for tests.
+ */
+function createInMemoryNeonDb() {
+  const rows = [];
+  let nextId = 1;
+
+  return {
+    async query(sql, params = []) {
+      if (sql.startsWith("SELECT")) {
+        return [...rows].sort((a, b) => b.id - a.id);
+      }
+      if (sql.startsWith("INSERT")) {
+        const [state, dateCreated, achievement, durationMs, triggers] = params;
+        const row = {
+          id: nextId++,
+          state,
+          date_created: dateCreated,
+          achievement,
+          duration_ms: durationMs,
+          triggers,
+        };
+        rows.push(row);
+        return [{ id: row.id }];
+      }
+      throw new Error(`Unsupported test SQL: ${sql}`);
+    },
+  };
+}
+
+describe("openDatabase", () => {
+  it("throws when DATABASE_URL is missing", async () => {
+    await assert.rejects(() => openDatabase(""), /DATABASE_URL is required/);
+  });
+});
 
 describe("validateStatePayload", () => {
   it("accepts N×N space-separated digits between 0 and 4 and supplies default timestamp", () => {
@@ -37,8 +73,7 @@ describe("API integration (/api/states)", () => {
   let baseUrl;
 
   beforeEach(async () => {
-    db = await openDatabase(":memory:");
-    await initSchema(db);
+    db = createInMemoryNeonDb();
     const app = createApp({ db, getNow: () => FIXED_DATE });
 
     await new Promise((resolve) => {
@@ -52,7 +87,6 @@ describe("API integration (/api/states)", () => {
 
   afterEach(async () => {
     await new Promise((resolve) => server.close(resolve));
-    await closeDatabase(db);
   });
 
   it("returns empty array initially, saves a valid pattern, and retrieves it", async () => {

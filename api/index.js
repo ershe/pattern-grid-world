@@ -1,0 +1,39 @@
+const { openDatabase, initSchema } = require("../src/server/db");
+const { createApp } = require("../src/server/app");
+
+let appPromise = null;
+
+/**
+ * Lazily initializes the Neon client, schema, and Express app once per warm instance.
+ * @returns {Promise<import("express").Express>}
+ */
+function getApp() {
+  if (!appPromise) {
+    appPromise = (async () => {
+      const db = await openDatabase(process.env.DATABASE_URL);
+      await initSchema(db);
+      return createApp({ db });
+    })().catch((err) => {
+      appPromise = null;
+      throw err;
+    });
+  }
+  return appPromise;
+}
+
+/**
+ * Vercel Serverless Function entrypoint.
+ * @param {import("http").IncomingMessage} req
+ * @param {import("http").ServerResponse} res
+ */
+module.exports = async function handler(req, res) {
+  try {
+    const app = await getApp();
+    return app(req, res);
+  } catch (err) {
+    console.error("Vercel handler initialization failed:", err.message);
+    res.statusCode = 500;
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ error: "Internal server error" }));
+  }
+};
