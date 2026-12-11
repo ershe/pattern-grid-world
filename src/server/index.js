@@ -1,11 +1,11 @@
-const { openDatabase, initSchema, closeDatabase } = require("./db");
+const { resolveDatabaseUrl, openDatabase, initSchema, closeDatabase } = require("./db");
 const { createApp } = require("./app");
 
 const DEFAULT_PORT = 3000;
 
 async function main() {
   const port = Number(process.env.PORT) || DEFAULT_PORT;
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = resolveDatabaseUrl();
 
   const db = await openDatabase(databaseUrl);
   await initSchema(db);

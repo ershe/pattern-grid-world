@@ -23,6 +23,15 @@ const OPTIONAL_COLUMNS = [
 ];
 
 /**
+ * Resolves the Postgres connection string from standard Neon / Vercel env vars.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | undefined}
+ */
+function resolveDatabaseUrl(env = process.env) {
+  return env.DATABASE_URL || env.POSTGRES_URL || env.DATABASE_URL_UNPOOLED || env.POSTGRES_URL_NON_POOLING;
+}
+
+/**
  * Creates a Neon serverless Postgres query client.
  * @param {string} connectionString
  * @returns {Promise<import("@neondatabase/serverless").NeonQueryFunction<false, false>>}
@@ -82,6 +91,7 @@ async function closeDatabase() {
 }
 
 module.exports = {
+  resolveDatabaseUrl,
   openDatabase,
   initSchema,
   listStates,

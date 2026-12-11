@@ -1,4 +1,4 @@
-const { openDatabase, initSchema } = require("../src/server/db");
+const { resolveDatabaseUrl, openDatabase, initSchema } = require("../src/server/db");
 const { createApp } = require("../src/server/app");
 
 let appPromise = null;
@@ -10,7 +10,7 @@ let appPromise = null;
 function getApp() {
   if (!appPromise) {
     appPromise = (async () => {
-      const db = await openDatabase(process.env.DATABASE_URL);
+      const db = await openDatabase(resolveDatabaseUrl());
       await initSchema(db);
       return createApp({ db });
     })().catch((err) => {
@@ -29,11 +29,18 @@ function getApp() {
 module.exports = async function handler(req, res) {
   try {
     const app = await getApp();
-    return app(req, res);
+    await new Promise((resolve, reject) => {
+      res.on("finish", resolve);
+      res.on("close", resolve);
+      res.on("error", reject);
+      app(req, res);
+    });
   } catch (err) {
     console.error("Vercel handler initialization failed:", err.message);
-    res.statusCode = 500;
-    res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ error: "Internal server error" }));
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ error: "Internal server error" }));
+    }
   }
 };
