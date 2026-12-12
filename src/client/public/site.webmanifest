@@ -1,0 +1,21 @@
+{
+  "name": "Pattern Grid World",
+  "short_name": "Pattern Grid",
+  "description": "Interactive square triangle pattern editor with Norse circuit synergy and a D4 symmetry engine.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06080f",
+  "theme_color": "#06080f",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

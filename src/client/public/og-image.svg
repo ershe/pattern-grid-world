@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <radialGradient id="glow-sky" cx="28%" cy="22%" r="55%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#06080f" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glow-indigo" cx="78%" cy="78%" r="55%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#06080f" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="card-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#090d1a" />
+    </linearGradient>
+    <linearGradient id="accent-line" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#818cf8" />
+      <stop offset="100%" stop-color="#fbbf24" />
+    </linearGradient>
+  </defs>
+
+  <!-- Base background -->
+  <rect width="1200" height="630" fill="#06080f" />
+  <rect width="1200" height="630" fill="url(#glow-sky)" />
+  <rect width="1200" height="630" fill="url(#glow-indigo)" />
+
+  <!-- Subtle outer frame -->
+  <rect x="24" y="24" width="1152" height="582" rx="24" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1.5" />
+
+  <!-- Left column: Brand & Copy -->
+  <g transform="translate(82, 130)">
+    <!-- Logo icon -->
+    <rect x="0" y="0" width="56" height="56" rx="14" fill="#0b1120" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.5" />
+    <polygon points="12,12 44,12 12,44" fill="#7dd3fc" />
+    <polygon points="44,44 44,21 21,44" fill="#7dd3fc" fill-opacity="0.45" />
+
+    <!-- Category badge -->
+    <rect x="74" y="12" width="290" height="32" rx="16" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-opacity="0.3" stroke-width="1" />
+    <text x="219" y="33" text-anchor="middle" fill="#7dd3fc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600" letter-spacing="1.4">D4 SYMMETRY · NORSE SYNERGY</text>
+
+    <!-- Main Title -->
+    <text x="0" y="132" fill="#ffffff" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.2">Pattern Grid</text>
+    <text x="0" y="196" fill="#ffffff" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.2">World</text>
+
+    <!-- Accent bar -->
+    <rect x="0" y="220" width="110" height="4" rx="2" fill="url(#accent-line)" />
+
+    <!-- Description -->
+    <text x="0" y="268" fill="#cbd5e1" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="400">Interactive triangle pattern editor with</text>
+    <text x="0" y="300" fill="#cbd5e1" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="400">Norse circuit resonance &amp; 10 symmetry tiers.</text>
+
+    <!-- Feature pills -->
+    <g transform="translate(0, 344)">
+      <rect x="0" y="0" width="136" height="36" rx="10" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14" />
+      <text x="68" y="23" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600">4×4 to 16×16</text>
+
+      <rect x="150" y="0" width="166" height="36" rx="10" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14" />
+      <text x="233" y="23" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600">Quad-Axis Mandala</text>
+
+      <rect x="330" y="0" width="152" height="36" rx="10" fill="#fbbf24" fill-opacity="0.12" stroke="#fbbf24" stroke-opacity="0.32" />
+      <text x="406" y="23" text-anchor="middle" fill="#fde68a" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600">Auto-Saved Grid</text>
+    </g>
+  </g>
+
+  <!-- Right column: 8x8 SVG Pattern Showcase -->
+  <rect x="702" y="104" width="422" height="422" rx="24" fill="url(#card-bg)" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5" />
+  <rect x="724" y="126" width="378" height="378" rx="12" fill="#050811" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1" />
+  <g>
+    <line x1="771.2" y1="126" x2="771.2" y2="504.0" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="724" y1="173.2" x2="1102.0" y2="173.2" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="818.5" y1="126" x2="818.5" y2="504.0" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="724" y1="220.5" x2="1102.0" y2="220.5" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="865.8" y1="126" x2="865.8" y2="504.0" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="724" y1="267.8" x2="1102.0" y2="267.8" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="913.0" y1="126" x2="913.0" y2="504.0" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="724" y1="315.0" x2="1102.0" y2="315.0" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="960.2" y1="126" x2="960.2" y2="504.0" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="724" y1="362.2" x2="1102.0" y2="362.2" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="1007.5" y1="126" x2="1007.5" y2="504.0" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="724" y1="409.5" x2="1102.0" y2="409.5" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="1054.8" y1="126" x2="1054.8" y2="504.0" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <line x1="724" y1="456.8" x2="1102.0" y2="456.8" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1" />
+    <polygon points="724.0,126.0 724.0,173.2 771.2,126.0" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="771.2,173.2 771.2,126.0 818.5,173.2" fill="#60a5fa" fill-opacity="0.92" />
+    <polygon points="865.8,126.0 818.5,126.0 865.8,173.2" fill="#2dd4bf" fill-opacity="0.92" />
+    <polygon points="913.0,173.2 865.8,173.2 913.0,126.0" fill="#818cf8" fill-opacity="0.92" />
+    <polygon points="913.0,173.2 913.0,126.0 960.2,173.2" fill="#60a5fa" fill-opacity="0.92" />
+    <polygon points="960.2,126.0 960.2,173.2 1007.5,126.0" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="1054.8,173.2 1007.5,173.2 1054.8,126.0" fill="#818cf8" fill-opacity="0.92" />
+    <polygon points="1102.0,126.0 1054.8,126.0 1102.0,173.2" fill="#2dd4bf" fill-opacity="0.92" />
+    <polygon points="771.2,173.2 724.0,173.2 771.2,220.5" fill="#2dd4bf" fill-opacity="0.92" />
+    <polygon points="818.5,220.5 771.2,220.5 818.5,173.2" fill="#f59e0b" fill-opacity="0.92" />
+    <polygon points="818.5,173.2 818.5,220.5 865.8,173.2" fill="#a78bfa" fill-opacity="0.92" />
+    <polygon points="865.8,220.5 865.8,173.2 913.0,220.5" fill="#34d399" fill-opacity="0.92" />
+    <polygon points="960.2,220.5 913.0,220.5 960.2,173.2" fill="#f59e0b" fill-opacity="0.92" />
+    <polygon points="1007.5,173.2 960.2,173.2 1007.5,220.5" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="1007.5,220.5 1007.5,173.2 1054.8,220.5" fill="#34d399" fill-opacity="0.92" />
+    <polygon points="1054.8,173.2 1054.8,220.5 1102.0,173.2" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="724.0,267.8 724.0,220.5 771.2,267.8" fill="#60a5fa" fill-opacity="0.92" />
+    <polygon points="771.2,220.5 771.2,267.8 818.5,220.5" fill="#a78bfa" fill-opacity="0.92" />
+    <polygon points="818.5,220.5 818.5,267.8 865.8,220.5" fill="#fbbf24" fill-opacity="0.92" />
+    <polygon points="913.0,220.5 865.8,220.5 913.0,267.8" fill="#34d399" fill-opacity="0.92" />
+    <polygon points="913.0,220.5 913.0,267.8 960.2,220.5" fill="#fbbf24" fill-opacity="0.92" />
+    <polygon points="1007.5,220.5 960.2,220.5 1007.5,267.8" fill="#34d399" fill-opacity="0.92" />
+    <polygon points="1054.8,220.5 1007.5,220.5 1054.8,267.8" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="1102.0,267.8 1054.8,267.8 1102.0,220.5" fill="#818cf8" fill-opacity="0.92" />
+    <polygon points="771.2,315.0 724.0,315.0 771.2,267.8" fill="#818cf8" fill-opacity="0.92" />
+    <polygon points="818.5,267.8 771.2,267.8 818.5,315.0" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="818.5,315.0 818.5,267.8 865.8,315.0" fill="#c084fc" fill-opacity="0.92" />
+    <polygon points="913.0,315.0 865.8,315.0 913.0,267.8" fill="#f59e0b" fill-opacity="0.92" />
+    <polygon points="913.0,315.0 913.0,267.8 960.2,315.0" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="1007.5,315.0 960.2,315.0 1007.5,267.8" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="1007.5,267.8 1007.5,315.0 1054.8,267.8" fill="#a78bfa" fill-opacity="0.92" />
+    <polygon points="1054.8,315.0 1054.8,267.8 1102.0,315.0" fill="#60a5fa" fill-opacity="0.92" />
+    <polygon points="771.2,315.0 724.0,315.0 771.2,362.2" fill="#2dd4bf" fill-opacity="0.92" />
+    <polygon points="818.5,362.2 771.2,362.2 818.5,315.0" fill="#f59e0b" fill-opacity="0.92" />
+    <polygon points="818.5,315.0 818.5,362.2 865.8,315.0" fill="#fbbf24" fill-opacity="0.92" />
+    <polygon points="913.0,315.0 865.8,315.0 913.0,362.2" fill="#fbbf24" fill-opacity="0.92" />
+    <polygon points="913.0,315.0 913.0,362.2 960.2,315.0" fill="#fde047" fill-opacity="0.92" />
+    <polygon points="1007.5,315.0 960.2,315.0 1007.5,362.2" fill="#34d399" fill-opacity="0.92" />
+    <polygon points="1007.5,362.2 1007.5,315.0 1054.8,362.2" fill="#34d399" fill-opacity="0.92" />
+    <polygon points="1054.8,315.0 1054.8,362.2 1102.0,315.0" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="724.0,362.2 724.0,409.5 771.2,362.2" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="771.2,409.5 771.2,362.2 818.5,409.5" fill="#34d399" fill-opacity="0.92" />
+    <polygon points="818.5,409.5 818.5,362.2 865.8,409.5" fill="#c084fc" fill-opacity="0.92" />
+    <polygon points="913.0,409.5 865.8,409.5 913.0,362.2" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="913.0,409.5 913.0,362.2 960.2,409.5" fill="#c084fc" fill-opacity="0.92" />
+    <polygon points="1007.5,409.5 960.2,409.5 1007.5,362.2" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="1054.8,409.5 1007.5,409.5 1054.8,362.2" fill="#f59e0b" fill-opacity="0.92" />
+    <polygon points="1102.0,362.2 1054.8,362.2 1102.0,409.5" fill="#2dd4bf" fill-opacity="0.92" />
+    <polygon points="771.2,456.8 724.0,456.8 771.2,409.5" fill="#818cf8" fill-opacity="0.92" />
+    <polygon points="818.5,409.5 771.2,409.5 818.5,456.8" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="818.5,456.8 818.5,409.5 865.8,456.8" fill="#34d399" fill-opacity="0.92" />
+    <polygon points="865.8,409.5 865.8,456.8 913.0,409.5" fill="#a78bfa" fill-opacity="0.92" />
+    <polygon points="960.2,409.5 913.0,409.5 960.2,456.8" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="1007.5,456.8 960.2,456.8 1007.5,409.5" fill="#f59e0b" fill-opacity="0.92" />
+    <polygon points="1007.5,409.5 1007.5,456.8 1054.8,409.5" fill="#a78bfa" fill-opacity="0.92" />
+    <polygon points="1054.8,456.8 1054.8,409.5 1102.0,456.8" fill="#60a5fa" fill-opacity="0.92" />
+    <polygon points="724.0,504.0 724.0,456.8 771.2,504.0" fill="#60a5fa" fill-opacity="0.92" />
+    <polygon points="771.2,456.8 771.2,504.0 818.5,456.8" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="865.8,504.0 818.5,504.0 865.8,456.8" fill="#818cf8" fill-opacity="0.92" />
+    <polygon points="913.0,456.8 865.8,456.8 913.0,504.0" fill="#2dd4bf" fill-opacity="0.92" />
+    <polygon points="913.0,456.8 913.0,504.0 960.2,456.8" fill="#38bdf8" fill-opacity="0.92" />
+    <polygon points="960.2,504.0 960.2,456.8 1007.5,504.0" fill="#60a5fa" fill-opacity="0.92" />
+    <polygon points="1054.8,456.8 1007.5,456.8 1054.8,504.0" fill="#2dd4bf" fill-opacity="0.92" />
+    <polygon points="1102.0,504.0 1054.8,504.0 1102.0,456.8" fill="#818cf8" fill-opacity="0.92" />
+  </g>
+</svg>
