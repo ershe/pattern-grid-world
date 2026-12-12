@@ -19,7 +19,11 @@ export function detectGridCohesion(states, cols) {
   }
 
   // Require at least two distinct orientations so uniform grids do not trigger.
-  if (new Set(states).size <= 1) {
+  let orientationMask = 0;
+  for (let i = 0; i < states.length; i++) {
+    orientationMask |= 1 << states[i];
+  }
+  if ((orientationMask & (orientationMask - 1)) === 0) {
     return { achieved: false, kind: null };
   }
 

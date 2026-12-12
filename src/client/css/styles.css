@@ -27,11 +27,13 @@ body {
 
 .triangle-grid {
   --grid-cols: 8;
+  position: relative;
   display: grid;
   width: min(100cqw, 100cqh);
   height: min(100cqw, 100cqh);
   grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
   grid-template-rows: repeat(var(--grid-cols), minmax(0, 1fr));
+  contain: layout style;
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
@@ -84,13 +86,17 @@ body {
   pointer-events: none;
 }
 
-.triangle-grid.read-only .triangle {
-  cursor: default;
+.triangle-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
 }
 
-.triangle-grid.read-only .triangle-preview,
-.triangle-grid.erase-mode .triangle-preview {
-  display: none;
+.triangle-grid.read-only .triangle {
+  cursor: default;
 }
 
 .triangle-grid.erase-mode .triangle:not([data-state="0"]) {
@@ -104,16 +110,17 @@ body {
 
 .triangle {
   position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   padding: 0;
   border: none;
   background-color: transparent;
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  contain: layout style;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: filter 220ms ease, background-color 150ms ease;
 }
 
 @media (hover: hover) {
@@ -124,53 +131,6 @@ body {
   .triangle-grid.erase-mode:not(.read-only) .triangle:not([data-state="0"]):hover {
     background-color: rgba(239, 68, 68, 0.16);
   }
-}
-
-.triangle.synergy {
-  z-index: 1;
-  filter: drop-shadow(0 0 10px var(--synergy-glow, rgba(56, 189, 248, 0.85)))
-    drop-shadow(0 0 22px var(--synergy-glow, rgba(59, 130, 246, 0.55)));
-}
-
-.triangle-shape,
-.triangle-preview {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.triangle-preview {
-  opacity: 0;
-  transition: opacity 180ms ease-out;
-}
-
-@media (hover: hover) {
-  .triangle[data-state="0"][data-preview] .triangle-preview {
-    opacity: 1;
-  }
-}
-
-.triangle-preview.t1 {
-  clip-path: polygon(10% 10%, 48% 10%, 48% 18%, 18% 18%, 18% 48%, 10% 48%);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 48%);
-}
-
-.triangle-preview.t2 {
-  clip-path: polygon(90% 10%, 52% 10%, 52% 18%, 82% 18%, 82% 48%, 90% 48%);
-  background: linear-gradient(225deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 48%);
-}
-
-.triangle-preview.t3 {
-  clip-path: polygon(90% 90%, 52% 90%, 52% 82%, 82% 82%, 82% 52%, 90% 52%);
-  background: linear-gradient(315deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 48%);
-}
-
-.triangle-preview.t4 {
-  clip-path: polygon(10% 90%, 48% 90%, 48% 82%, 18% 82%, 18% 52%, 10% 52%);
-  background: linear-gradient(45deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 48%);
 }
 
 @keyframes focus-reticle-pulse {
@@ -225,29 +185,4 @@ body {
   .triangle.initial-focus:focus::after {
     animation: none;
   }
-}
-
-.tbg {
-  background-color: #94a3b8;
-  transition: background-color 200ms ease;
-}
-
-.triangle.synergy .tbg {
-  background-color: var(--synergy-color, #60a5fa);
-}
-
-.t1 {
-  clip-path: polygon(0% 0%, 0% 100%, 100% 0%);
-}
-
-.t2 {
-  clip-path: polygon(100% 0%, 0% 0%, 100% 100%);
-}
-
-.t3 {
-  clip-path: polygon(100% 100%, 0% 100%, 100% 0%);
-}
-
-.t4 {
-  clip-path: polygon(0% 100%, 0% 0%, 100% 100%);
 }

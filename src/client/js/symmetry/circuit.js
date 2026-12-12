@@ -1,18 +1,5 @@
 import { DIODE_VECTORS, EDGE_TOUCHES, NORSE_THEMES, OPPOSITE_DIR } from "./themes.js";
 
-function getNeighbors(idx, total, cols) {
-  const row = Math.floor(idx / cols);
-  const col = idx % cols;
-  const rows = Math.ceil(total / cols);
-
-  return [
-    { dir: "top", neighborIdx: row > 0 ? idx - cols : null },
-    { dir: "right", neighborIdx: col + 1 < cols ? idx + 1 : null },
-    { dir: "bottom", neighborIdx: row + 1 < rows && idx + cols < total ? idx + cols : null },
-    { dir: "left", neighborIdx: col > 0 ? idx - 1 : null },
-  ];
-}
-
 /**
  * Counts negative-space exposure around a cell: empty (0) neighbors,
  * grid borders, or neighbor edges whose open half faces this cell's open half.
@@ -25,18 +12,38 @@ export function countNegativeSpace(states, cols, idx) {
   const current = EDGE_TOUCHES[states[idx]];
   if (!current) return 0;
 
+  const total = states.length;
+  const row = Math.floor(idx / cols);
+  const col = idx % cols;
   let voidSides = 0;
-  for (const { dir, neighborIdx } of getNeighbors(idx, states.length, cols)) {
-    if (neighborIdx === null || states[neighborIdx] === 0) {
-      voidSides++;
-      continue;
-    }
 
-    const neighborEdges = EDGE_TOUCHES[states[neighborIdx]];
-    const opposite = OPPOSITE_DIR[dir];
-    if (!current[dir] && !neighborEdges[opposite]) {
-      voidSides++;
-    }
+  // Top neighbor
+  if (row === 0 || states[idx - cols] === 0) {
+    voidSides++;
+  } else if (!current.top && !EDGE_TOUCHES[states[idx - cols]].bottom) {
+    voidSides++;
+  }
+
+  // Right neighbor
+  if (col + 1 >= cols || states[idx + 1] === 0) {
+    voidSides++;
+  } else if (!current.right && !EDGE_TOUCHES[states[idx + 1]].left) {
+    voidSides++;
+  }
+
+  // Bottom neighbor
+  const bottomIdx = idx + cols;
+  if (bottomIdx >= total || states[bottomIdx] === 0) {
+    voidSides++;
+  } else if (!current.bottom && !EDGE_TOUCHES[states[bottomIdx]].top) {
+    voidSides++;
+  }
+
+  // Left neighbor
+  if (col === 0 || states[idx - 1] === 0) {
+    voidSides++;
+  } else if (!current.left && !EDGE_TOUCHES[states[idx - 1]].right) {
+    voidSides++;
   }
 
   return voidSides;
@@ -80,13 +87,14 @@ function computeClusterMetadata(states, connections, voidCounts) {
     if (visited[i] || states[i] === 0) continue;
 
     const queue = [i];
+    let head = 0;
     const members = [];
     const orientations = new Set();
     let totalVoid = 0;
     visited[i] = true;
 
-    while (queue.length > 0) {
-      const node = queue.shift();
+    while (head < queue.length) {
+      const node = queue[head++];
       members.push(node);
       orientations.add(states[node]);
       totalVoid += voidCounts[node];
