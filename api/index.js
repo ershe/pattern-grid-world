@@ -1,5 +1,6 @@
 const { resolveDatabaseUrl, openDatabase, initSchema } = require("../src/server/db");
 const { createApp } = require("../src/server/app");
+const { getSecret } = require("../src/server/session");
 
 let appPromise = null;
 
@@ -10,6 +11,7 @@ let appPromise = null;
 function getApp() {
   if (!appPromise) {
     appPromise = (async () => {
+      getSecret();
       const db = await openDatabase(resolveDatabaseUrl());
       await initSchema(db);
       return createApp({ db });

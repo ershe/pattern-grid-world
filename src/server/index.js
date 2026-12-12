@@ -1,9 +1,11 @@
 const { resolveDatabaseUrl, openDatabase, initSchema, closeDatabase } = require("./db");
 const { createApp } = require("./app");
+const { getSecret } = require("./session");
 
 const DEFAULT_PORT = 3000;
 
 async function main() {
+  getSecret();
   const port = Number(process.env.PORT) || DEFAULT_PORT;
   const databaseUrl = resolveDatabaseUrl();
 
