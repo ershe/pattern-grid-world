@@ -1,4 +1,9 @@
-import { detectGridCohesion, evaluateGridSynergy } from "../symmetry/index.js";
+import {
+  detectGridCohesion,
+  evaluateGridSynergy,
+  type SymmetryKind,
+  type SynergyCellTheme,
+} from "../symmetry/index.ts";
 import {
   ALLOWED_GRID_SIDES,
   CLICK_SUPPRESS_WINDOW_MS,
@@ -6,15 +11,60 @@ import {
   MAX_GRID_SIDE,
   MAX_STATE,
   MIN_GRID_SIDE,
-} from "./constants.js";
-import { persistGridSide } from "./storage.js";
+} from "./constants.ts";
+import type { StatsController } from "./stats.ts";
+import { persistGridSide } from "./storage.ts";
 
 const DEFAULT_TRIANGLE_COLOR = "#94a3b8";
 const GLOW_SCALE = 0.5;
 const GLOW_BLUR_PX = 5;
 const PREVIEW_FILL = "rgba(255, 255, 255, 0.45)";
 
-function drawTrianglePath(ctx, state, x, y, size) {
+export interface GridControllerOptions {
+  gridElement: HTMLElement;
+  gridSizeButtons: HTMLButtonElement[];
+  toggleEraseButton: HTMLButtonElement;
+  stats: StatsController;
+  onStatus: (message: string, isError?: boolean) => void;
+  onCohesionAchieved: (kind: SymmetryKind) => void;
+}
+
+export interface ApplyPatternOptions {
+  durationMs?: number | null;
+  triggers?: number | null;
+}
+
+export interface GridController {
+  buildGrid: (side: number) => void;
+  clearGrid: () => void;
+  applyPatternString: (
+    stateString: string,
+    achievement?: string | null,
+    options?: ApplyPatternOptions,
+  ) => void;
+  serializeState: () => string;
+  scheduleCohesionReset: (delayMs: number, onComplete: () => void) => boolean;
+  getCells: () => HTMLButtonElement[];
+  getCurrentSide: () => number;
+  isReadOnly: () => boolean;
+  isEraseMode: () => boolean;
+  setEraseMode: (enabled: boolean) => void;
+}
+
+interface PointerGridPosition {
+  cellIdx: number;
+  localX: number;
+  localY: number;
+  cellSize: number;
+}
+
+function drawTrianglePath(
+  ctx: CanvasRenderingContext2D,
+  state: number,
+  x: number,
+  y: number,
+  size: number,
+): void {
   ctx.beginPath();
   if (state === 1) {
     ctx.moveTo(x, y);
@@ -36,7 +86,13 @@ function drawTrianglePath(ctx, state, x, y, size) {
   ctx.closePath();
 }
 
-function drawPreviewBracket(ctx, state, x, y, size) {
+function drawPreviewBracket(
+  ctx: CanvasRenderingContext2D,
+  state: number,
+  x: number,
+  y: number,
+  size: number,
+): void {
   const inset = size * 0.1;
   const outer = size * 0.48;
   const inner = size * 0.18;
@@ -75,7 +131,7 @@ function drawPreviewBracket(ctx, state, x, y, size) {
   ctx.fill();
 }
 
-function getCornerStateFromLocalOffset(localX, localY, cellSize) {
+function getCornerStateFromLocalOffset(localX: number, localY: number, cellSize: number): number {
   const half = cellSize * 0.5;
   const isRight = localX >= half;
   const isBottom = localY >= half;
@@ -86,6 +142,12 @@ function getCornerStateFromLocalOffset(localX, localY, cellSize) {
   return 4;
 }
 
+function getTriangleButtonFromEventTarget(target: EventTarget | null): HTMLButtonElement | null {
+  if (!(target instanceof Element)) return null;
+  const button = target.closest(".triangle");
+  return button instanceof HTMLButtonElement ? button : null;
+}
+
 export function createGridController({
   gridElement,
   gridSizeButtons,
@@ -93,25 +155,25 @@ export function createGridController({
   stats,
   onStatus,
   onCohesionAchieved,
-}) {
+}: GridControllerOptions): GridController {
   let currentGridSide = DEFAULT_GRID_SIDE;
-  let cohesionResetTimerId = null;
+  let cohesionResetTimerId: ReturnType<typeof setTimeout> | null = null;
   let isResetting = false;
   let isReadOnlyPattern = false;
   let isEraseMode = false;
   let isPointerDragging = false;
   let suppressNextClick = false;
   let lastPointerActionMs = 0;
-  const dragVisitedCells = new Set();
+  const dragVisitedCells = new Set<number>();
 
-  let cellElements = [];
-  let cellStates = [];
-  let currentThemes = [];
-  let cachedGridRect = null;
+  let cellElements: HTMLButtonElement[] = [];
+  let cellStates: number[] = [];
+  let currentThemes: Array<SynergyCellTheme | null> = [];
+  let cachedGridRect: DOMRect | null = null;
   let lastPreviewIdx = -1;
   let lastPreviewState = 0;
   let lastHoveredTitleIdx = -1;
-  let renderRafId = null;
+  let renderRafId: number | null = null;
 
   const canvas = document.createElement("canvas");
   canvas.className = "triangle-canvas";
@@ -121,7 +183,7 @@ export function createGridController({
   const glowCanvas = document.createElement("canvas");
   const glowCtx = glowCanvas.getContext("2d");
 
-  function renderCanvas() {
+  function renderCanvas(): void {
     renderRafId = null;
     if (!ctx) return;
 
@@ -212,23 +274,23 @@ export function createGridController({
     }
   }
 
-  function scheduleRender() {
+  function scheduleRender(): void {
     if (renderRafId !== null) return;
     renderRafId = requestAnimationFrame(renderCanvas);
   }
 
-  function invalidateGridRect() {
+  function invalidateGridRect(): void {
     cachedGridRect = null;
   }
 
-  function getGridRect() {
+  function getGridRect(): DOMRect {
     if (!cachedGridRect) {
       cachedGridRect = gridElement.getBoundingClientRect();
     }
     return cachedGridRect;
   }
 
-  function getPointerGridPosition(event) {
+  function getPointerGridPosition(event: MouseEvent): PointerGridPosition | null {
     const rect = getGridRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
 
@@ -250,7 +312,7 @@ export function createGridController({
     };
   }
 
-  function getInitialStateFromPointer(cellIdx, event) {
+  function getInitialStateFromPointer(cellIdx: number, event: MouseEvent): number {
     // Keyboard activation (detail === 0 without pointer coordinates) defaults to state 1.
     if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) {
       return 1;
@@ -266,7 +328,7 @@ export function createGridController({
     return getCornerStateFromLocalOffset(localX, localY, cellSize);
   }
 
-  function clearHoveredTitle() {
+  function clearHoveredTitle(): void {
     if (lastHoveredTitleIdx === -1) return;
     const prevCell = cellElements[lastHoveredTitleIdx];
     if (prevCell) {
@@ -275,7 +337,7 @@ export function createGridController({
     lastHoveredTitleIdx = -1;
   }
 
-  function updateHoveredTitle(cellIdx) {
+  function updateHoveredTitle(cellIdx: number): void {
     if (lastHoveredTitleIdx !== -1 && lastHoveredTitleIdx !== cellIdx) {
       clearHoveredTitle();
     }
@@ -292,57 +354,57 @@ export function createGridController({
     }
   }
 
-  function clearActivePreview() {
+  function clearActivePreview(): void {
     if (lastPreviewIdx === -1) return;
     lastPreviewIdx = -1;
     lastPreviewState = 0;
     scheduleRender();
   }
 
-  function setCellPreview(cellIdx, previewState) {
+  function setCellPreview(cellIdx: number, previewState: number): void {
     if (lastPreviewIdx === cellIdx && lastPreviewState === previewState) return;
     lastPreviewIdx = cellIdx;
     lastPreviewState = previewState;
     scheduleRender();
   }
 
-  function getCells() {
+  function getCells(): HTMLButtonElement[] {
     return cellElements;
   }
 
-  function updateGridSizeSelector(side) {
+  function updateGridSizeSelector(side: number): void {
     gridSizeButtons.forEach((button) => {
       const isSelected = Number(button.dataset.gridSide) === side;
       button.setAttribute("aria-pressed", String(isSelected));
-      button.classList.toggle("bg-white/20", isSelected);
+      button.classList.toggle("bg-white/[0.12]", isSelected);
       button.classList.toggle("shadow-sm", isSelected);
       button.classList.toggle("text-white", isSelected);
-      button.classList.toggle("text-white/75", !isSelected);
+      button.classList.toggle("text-white/65", !isSelected);
     });
   }
 
-  function setReadOnlyMode(readOnly) {
+  function setReadOnlyMode(readOnly: boolean): void {
     isReadOnlyPattern = readOnly;
     gridElement.classList.toggle("read-only", readOnly);
     gridElement.setAttribute("aria-readonly", String(readOnly));
   }
 
-  function setEraseMode(enabled) {
+  function setEraseMode(enabled: boolean): void {
     isEraseMode = enabled;
     gridElement.classList.toggle("erase-mode", enabled);
     toggleEraseButton.setAttribute("aria-pressed", String(enabled));
     toggleEraseButton.classList.toggle("bg-red-500/25", enabled);
     toggleEraseButton.classList.toggle("border-red-400/50", enabled);
     toggleEraseButton.classList.toggle("text-red-200", enabled);
-    toggleEraseButton.classList.toggle("bg-white/[0.06]", !enabled);
-    toggleEraseButton.classList.toggle("border-white/15", !enabled);
-    toggleEraseButton.classList.toggle("text-white/90", !enabled);
+    toggleEraseButton.classList.toggle("bg-white/[0.03]", !enabled);
+    toggleEraseButton.classList.toggle("border-white/[0.07]", !enabled);
+    toggleEraseButton.classList.toggle("text-white/80", !enabled);
   }
 
-  function applyCellStateByIndex(idx, nextState) {
+  function applyCellStateByIndex(idx: number, nextState: number, startClock = true): void {
     const normalized =
       Number.isInteger(nextState) && nextState >= 0 && nextState <= MAX_STATE ? nextState : 0;
-    if (normalized > 0 && !isReadOnlyPattern) {
+    if (startClock && normalized > 0 && !isReadOnlyPattern) {
       stats.startClock();
     }
 
@@ -360,7 +422,7 @@ export function createGridController({
     cell.setAttribute("aria-label", `Triangle cell ${idx + 1}, state ${normalized}`);
   }
 
-  function updateSynergy(checkCohesion = true) {
+  function updateSynergy(checkCohesion = true): void {
     currentThemes = evaluateGridSynergy(cellStates, currentGridSide);
     if (lastHoveredTitleIdx !== -1) {
       updateHoveredTitle(lastHoveredTitleIdx);
@@ -369,13 +431,13 @@ export function createGridController({
 
     if (checkCohesion && !isResetting) {
       const cohesion = detectGridCohesion(cellStates, currentGridSide);
-      if (cohesion.achieved) {
+      if (cohesion.achieved && cohesion.kind) {
         onCohesionAchieved(cohesion.kind);
       }
     }
   }
 
-  function moveFocusByArrow(currentIndex, key) {
+  function moveFocusByArrow(currentIndex: number, key: string): void {
     const cells = getCells();
     const total = cells.length;
     if (total === 0) return;
@@ -405,17 +467,18 @@ export function createGridController({
     cells[nextIndex]?.focus({ preventScroll: true });
   }
 
-  function cycleCellState(cellIdx) {
+  function cycleCellState(cellIdx: number): void {
     const current = cellStates[cellIdx];
     const next = current < 1 || current >= MAX_STATE ? 1 : current + 1;
     applyCellStateByIndex(cellIdx, next);
     updateSynergy();
   }
 
-  function triggerCellInteraction(cellIdx, event) {
+  function triggerCellInteraction(cellIdx: number, event: MouseEvent): void {
     const current = cellStates[cellIdx];
     if (isEraseMode) {
       if (current !== 0) {
+        stats.startClock();
         stats.incrementTriggers();
         applyCellStateByIndex(cellIdx, 0);
         stats.updateLiveStats();
@@ -424,6 +487,7 @@ export function createGridController({
       return;
     }
 
+    stats.startClock();
     stats.incrementTriggers();
     const next =
       current < 1
@@ -436,7 +500,7 @@ export function createGridController({
     updateSynergy();
   }
 
-  function cancelCohesionReset() {
+  function cancelCohesionReset(): void {
     if (cohesionResetTimerId !== null) {
       clearTimeout(cohesionResetTimerId);
       cohesionResetTimerId = null;
@@ -445,7 +509,7 @@ export function createGridController({
     gridElement.classList.remove("cohesion-pulse");
   }
 
-  function scheduleCohesionReset(delayMs, onComplete) {
+  function scheduleCohesionReset(delayMs: number, onComplete: () => void): boolean {
     if (isResetting) return false;
     isResetting = true;
 
@@ -468,7 +532,7 @@ export function createGridController({
     return true;
   }
 
-  function buildGrid(side) {
+  function buildGrid(side: number): void {
     cancelCohesionReset();
     stats.stopClock(true);
     setReadOnlyMode(false);
@@ -484,9 +548,9 @@ export function createGridController({
     lastHoveredTitleIdx = -1;
 
     const totalCells = side * side;
-    cellElements = new Array(totalCells);
-    cellStates = new Array(totalCells).fill(-1);
-    currentThemes = new Array(totalCells).fill(null);
+    cellElements = new Array<HTMLButtonElement>(totalCells);
+    cellStates = new Array<number>(totalCells).fill(-1);
+    currentThemes = new Array<SynergyCellTheme | null>(totalCells).fill(null);
 
     const fragment = document.createDocumentFragment();
 
@@ -508,11 +572,15 @@ export function createGridController({
     updateSynergy();
   }
 
-  function serializeState() {
+  function serializeState(): string {
     return cellStates.join(" ");
   }
 
-  function applyPatternString(stateString, achievement = null) {
+  function applyPatternString(
+    stateString: string,
+    achievement: string | null = null,
+    options: ApplyPatternOptions = {},
+  ): void {
     const tokens = String(stateString).trim().split(/\s+/);
     const patternSide = Math.sqrt(tokens.length);
     if (
@@ -531,7 +599,7 @@ export function createGridController({
     });
 
     for (let idx = 0; idx < cellElements.length; idx++) {
-      applyCellStateByIndex(idx, parsedStates[idx]);
+      applyCellStateByIndex(idx, parsedStates[idx], false);
     }
 
     const isCompletedWin =
@@ -540,10 +608,21 @@ export function createGridController({
     stats.stopClock(true);
     stats.resetAttempt();
     setReadOnlyMode(isCompletedWin);
+
+    if (!isCompletedWin) {
+      const savedElapsed =
+        typeof options.durationMs === "number" && options.durationMs > 0 ? options.durationMs : 0;
+      const savedTriggers =
+        typeof options.triggers === "number" && options.triggers > 0 ? options.triggers : 0;
+      if (savedElapsed > 0 || savedTriggers > 0) {
+        stats.restoreAttempt(savedElapsed, savedTriggers);
+      }
+    }
+
     updateSynergy(false);
   }
 
-  function focusTopLeftCell() {
+  function focusTopLeftCell(): void {
     const firstCell = cellElements[0];
     if (!firstCell) return;
     firstCell.classList.add("initial-focus");
@@ -551,16 +630,16 @@ export function createGridController({
     firstCell.addEventListener(
       "blur",
       () => firstCell.classList.remove("initial-focus"),
-      { once: true }
+      { once: true },
     );
     firstCell.addEventListener(
       "pointerdown",
       () => firstCell.classList.remove("initial-focus"),
-      { once: true }
+      { once: true },
     );
   }
 
-  function clearGrid() {
+  function clearGrid(): void {
     cancelCohesionReset();
     stats.stopClock(true);
     setReadOnlyMode(false);
@@ -573,7 +652,7 @@ export function createGridController({
     focusTopLeftCell();
   }
 
-  function endPointerDrag() {
+  function endPointerDrag(): void {
     if (!isPointerDragging) return;
     isPointerDragging = false;
     lastPointerActionMs = performance.now();
@@ -607,7 +686,7 @@ export function createGridController({
 
     setCellPreview(
       pos.cellIdx,
-      getCornerStateFromLocalOffset(pos.localX, pos.localY, pos.cellSize)
+      getCornerStateFromLocalOffset(pos.localX, pos.localY, pos.cellSize),
     );
   });
 
@@ -619,7 +698,7 @@ export function createGridController({
   gridElement.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (isReadOnlyPattern || isResetting) return;
-    const cell = event.target?.closest?.(".triangle");
+    const cell = getTriangleButtonFromEventTarget(event.target);
     if (!cell || !gridElement.contains(cell)) return;
 
     invalidateGridRect();
@@ -633,7 +712,7 @@ export function createGridController({
   });
 
   gridElement.addEventListener("click", (event) => {
-    const cell = event.target?.closest?.(".triangle");
+    const cell = getTriangleButtonFromEventTarget(event.target);
     if (!cell || !gridElement.contains(cell)) return;
 
     const isKeyboardClick =
@@ -658,11 +737,12 @@ export function createGridController({
   gridElement.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     if (isReadOnlyPattern || isResetting) return;
-    const cell = event.target?.closest?.(".triangle");
+    const cell = getTriangleButtonFromEventTarget(event.target);
     if (!cell || !gridElement.contains(cell)) return;
 
     const cellIdx = Number(cell.dataset.cellIdx);
     if (cellStates[cellIdx] !== 0) {
+      stats.startClock();
       stats.incrementTriggers();
     }
     applyCellStateByIndex(cellIdx, 0);
@@ -671,7 +751,7 @@ export function createGridController({
   });
 
   gridElement.addEventListener("keydown", (event) => {
-    const cell = event.target?.closest?.(".triangle");
+    const cell = getTriangleButtonFromEventTarget(event.target);
     if (!cell || !gridElement.contains(cell)) return;
     const cellIdx = Number(cell.dataset.cellIdx);
 
@@ -688,6 +768,7 @@ export function createGridController({
         return;
       }
       if (isResetting) return;
+      stats.startClock();
       stats.incrementTriggers();
       if (event.shiftKey) {
         applyCellStateByIndex(cellIdx, 0);
@@ -703,6 +784,7 @@ export function createGridController({
       event.preventDefault();
       if (isReadOnlyPattern || isResetting) return;
       if (cellStates[cellIdx] !== 0) {
+        stats.startClock();
         stats.incrementTriggers();
       }
       applyCellStateByIndex(cellIdx, 0);
@@ -721,7 +803,8 @@ export function createGridController({
 
   window.addEventListener("pointerup", endPointerDrag);
   window.addEventListener("pointercancel", endPointerDrag);
-  function handleGridResize() {
+
+  function handleGridResize(): void {
     invalidateGridRect();
     scheduleRender();
   }

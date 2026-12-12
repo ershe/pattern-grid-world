@@ -1,44 +1,64 @@
-const { describe, it, beforeEach, afterEach } = require("node:test");
-const assert = require("node:assert/strict");
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 process.env.SESSION_SECRET = "0".repeat(64);
 
-const { openDatabase } = require("../src/server/db");
-const { createApp } = require("../src/server/app");
-const { validateStatePayload } = require("../src/server/routes");
-const {
+import { createApp } from "../src/server/app.ts";
+import { openDatabase, type DbClient } from "../src/server/db.ts";
+import { validateStatePayload } from "../src/server/routes.ts";
+import {
   getSecret,
+  hashRecoveryCode,
+  parseCookies,
   signUserId,
   verifySignedToken,
-  parseCookies,
-  hashRecoveryCode,
-} = require("../src/server/session");
+} from "../src/server/session.ts";
 
 const FIXED_DATE = new Date(2026, 0, 2, 3, 4, 5);
 const VALID_STATE = "0 1 2 3 4 0 1 2 3 4 0 1 2 3 4 0";
 const PINWHEEL_STATE = "1 1 1 2 4 1 2 2 4 4 3 2 4 3 3 3";
 
+interface InMemoryRow {
+  id: number;
+  user_id: string;
+  state: string;
+  date_created: string;
+  achievement: string | null;
+  duration_ms: number | null;
+  triggers: number | null;
+  points: number | null;
+}
+
 /**
  * In-memory query stub matching Neon's `sql.query(text, params)` interface for tests.
  */
-function createInMemoryNeonDb() {
-  const rows = [];
-  const users = new Map();
+function createInMemoryNeonDb(): DbClient {
+  const rows: InMemoryRow[] = [];
+  const users = new Map<string, string>();
   let nextId = 1;
 
   return {
-    async query(sql, params = []) {
+    async query(sql: string, params: unknown[] = []) {
       const trimmed = sql.trim();
       if (trimmed.startsWith("SELECT id, state")) {
-        const [userId, limit] = params;
+        const [userId, limit] = params as [string, number];
         return rows
           .filter((row) => row.user_id === userId)
           .sort((a, b) => b.id - a.id)
           .slice(0, limit);
       }
       if (trimmed.startsWith("INSERT INTO statetb")) {
-        const [userId, state, dateCreated, achievement, durationMs, triggers, points] = params;
-        const row = {
+        const [userId, state, dateCreated, achievement, durationMs, triggers, points] = params as [
+          string,
+          string,
+          string,
+          string | null,
+          number | null,
+          number | null,
+          number | null,
+        ];
+        const row: InMemoryRow = {
           id: nextId++,
           user_id: userId,
           state,
@@ -52,12 +72,12 @@ function createInMemoryNeonDb() {
         return [{ id: row.id }];
       }
       if (trimmed.startsWith("INSERT INTO users")) {
-        const [userId, recoveryHash] = params;
+        const [userId, recoveryHash] = params as [string, string];
         users.set(userId, recoveryHash);
         return [];
       }
       if (trimmed.startsWith("SELECT user_id FROM users")) {
-        const [recoveryHash] = params;
+        const [recoveryHash] = params as [string];
         for (const [userId, hash] of users.entries()) {
           if (hash === recoveryHash) {
             return [{ user_id: userId }];
@@ -67,20 +87,21 @@ function createInMemoryNeonDb() {
       }
       throw new Error(`Unsupported test SQL: ${sql}`);
     },
-  };
+  } as unknown as DbClient;
 }
 
 describe("openDatabase", () => {
   it("throws when DATABASE_URL is missing", async () => {
-    await assert.rejects(() => openDatabase(""), /DATABASE_URL is required/);
+    await expect(openDatabase("")).rejects.toThrow(/DATABASE_URL is required/);
   });
 });
 
 describe("validateStatePayload", () => {
   it("accepts N×N space-separated digits between 0 and 4 and supplies default timestamp", () => {
     const result = validateStatePayload({ state: `  ${VALID_STATE}  ` }, () => FIXED_DATE);
-    assert.equal(result.ok, true);
-    assert.deepEqual(result.value, {
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toEqual({
       state: VALID_STATE,
       side: 4,
       tokens: [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0],
@@ -93,36 +114,33 @@ describe("validateStatePayload", () => {
   });
 
   it("rejects states with unsupported/odd grid sizes, malformed timestamps, or out-of-range digits", () => {
-    assert.equal(validateStatePayload({ state: "0 1 2" }, () => FIXED_DATE).ok, false);
-    assert.equal(
+    expect(validateStatePayload({ state: "0 1 2" }, () => FIXED_DATE).ok).toBe(false);
+    expect(
       validateStatePayload({ state: new Array(25).fill("1").join(" ") }, () => FIXED_DATE).ok,
-      false
-    );
-    assert.equal(
+    ).toBe(false);
+    expect(
       validateStatePayload({ state: "0 1 2 3 5 0 1 2 3 4 0 1 2 3 4 0" }, () => FIXED_DATE).ok,
-      false
-    );
-    assert.equal(
+    ).toBe(false);
+    expect(
       validateStatePayload({ state: VALID_STATE, date_created: "not-a-timestamp" }, () => FIXED_DATE)
         .ok,
-      false
-    );
-    assert.equal(validateStatePayload(null, () => FIXED_DATE).ok, false);
+    ).toBe(false);
+    expect(validateStatePayload(null, () => FIXED_DATE).ok).toBe(false);
   });
 });
 
 describe("API integration (/api/states)", () => {
-  let db;
-  let server;
-  let baseUrl;
+  let db: DbClient;
+  let server: Server;
+  let baseUrl: string;
 
   beforeEach(async () => {
     db = createInMemoryNeonDb();
     const app = createApp({ db, getNow: () => FIXED_DATE });
 
-    await new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
       server = app.listen(0, () => {
-        const { port } = server.address();
+        const { port } = server.address() as AddressInfo;
         baseUrl = `http://127.0.0.1:${port}`;
         resolve();
       });
@@ -131,14 +149,14 @@ describe("API integration (/api/states)", () => {
 
   afterEach(async () => {
     server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
   it("returns empty array initially, saves a valid pattern, and retrieves it", async () => {
     const initialRes = await fetch(`${baseUrl}/api/states`);
-    assert.equal(initialRes.status, 200);
-    assert.deepEqual(await initialRes.json(), { states: [] });
-    const cookie = initialRes.headers.get("set-cookie").split(";")[0];
+    expect(initialRes.status).toBe(200);
+    expect(await initialRes.json()).toEqual({ states: [] });
+    const cookie = (initialRes.headers.get("set-cookie") ?? "").split(";")[0];
 
     const postRes = await fetch(`${baseUrl}/api/states`, {
       method: "POST",
@@ -151,22 +169,22 @@ describe("API integration (/api/states)", () => {
         points: 99999, // Server must ignore spoofed points and award authoritative 350.
       }),
     });
-    assert.equal(postRes.status, 201);
-    const created = await postRes.json();
-    assert.equal(created.id, 1);
+    expect(postRes.status).toBe(201);
+    const created = (await postRes.json()) as { id: number };
+    expect(created.id).toBe(1);
 
     const afterRes = await fetch(`${baseUrl}/api/states`, {
       headers: { Cookie: cookie },
     });
-    assert.equal(afterRes.status, 200);
-    const afterBody = await afterRes.json();
-    assert.equal(afterBody.states.length, 1);
-    assert.equal(afterBody.states[0].state, PINWHEEL_STATE);
-    assert.equal(afterBody.states[0].date_created, "2026-01-02 03:04:05");
-    assert.equal(afterBody.states[0].achievement, "4-Fold Pinwheel Symmetry");
-    assert.equal(afterBody.states[0].duration_ms, 14250);
-    assert.equal(afterBody.states[0].triggers, 28);
-    assert.equal(afterBody.states[0].points, 350);
+    expect(afterRes.status).toBe(200);
+    const afterBody = (await afterRes.json()) as { states: Array<Record<string, unknown>> };
+    expect(afterBody.states.length).toBe(1);
+    expect(afterBody.states[0].state).toBe(PINWHEEL_STATE);
+    expect(afterBody.states[0].date_created).toBe("2026-01-02 03:04:05");
+    expect(afterBody.states[0].achievement).toBe("4-Fold Pinwheel Symmetry");
+    expect(afterBody.states[0].duration_ms).toBe(14250);
+    expect(afterBody.states[0].triggers).toBe(28);
+    expect(afterBody.states[0].points).toBe(350);
   });
 
   it("rejects forged achievement or points on a non-winning grid", async () => {
@@ -179,9 +197,9 @@ describe("API integration (/api/states)", () => {
         points: 1600,
       }),
     });
-    assert.equal(res.status, 400);
-    const body = await res.json();
-    assert.match(body.error, /does not satisfy/i);
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/does not satisfy/i);
   });
 
   it("returns 400 on invalid pattern payload", async () => {
@@ -190,16 +208,42 @@ describe("API integration (/api/states)", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ state: "invalid" }),
     });
-    assert.equal(res.status, 400);
-    const body = await res.json();
-    assert.ok(body.error);
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBeTruthy();
+  });
+
+  it("persists duration_ms and triggers for ongoing non-achievement patterns", async () => {
+    const initialRes = await fetch(`${baseUrl}/api/states`);
+    const cookie = (initialRes.headers.get("set-cookie") ?? "").split(";")[0];
+
+    const postRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        state: VALID_STATE,
+        duration_ms: 12450,
+        triggers: 19,
+      }),
+    });
+    expect(postRes.status).toBe(201);
+
+    const listRes = await fetch(`${baseUrl}/api/states`, {
+      headers: { Cookie: cookie },
+    });
+    expect(listRes.status).toBe(200);
+    const body = (await listRes.json()) as { states: Array<Record<string, unknown>> };
+    expect(body.states.length).toBe(1);
+    expect(body.states[0].achievement).toBeNull();
+    expect(body.states[0].duration_ms).toBe(12450);
+    expect(body.states[0].triggers).toBe(19);
   });
 
   it("serves index.html at /", async () => {
     const res = await fetch(`${baseUrl}/`);
-    assert.equal(res.status, 200);
+    expect(res.status).toBe(200);
     const html = await res.text();
-    assert.match(html, /Pattern Grid World/);
+    expect(html).toMatch(/Pattern Grid World/);
   });
 });
 
@@ -208,9 +252,9 @@ describe("session crypto", () => {
     const original = process.env.SESSION_SECRET;
     try {
       delete process.env.SESSION_SECRET;
-      assert.throws(() => getSecret(), /SESSION_SECRET/);
+      expect(() => getSecret()).toThrow(/SESSION_SECRET/);
       process.env.SESSION_SECRET = "short-secret";
-      assert.throws(() => getSecret(), /SESSION_SECRET/);
+      expect(() => getSecret()).toThrow(/SESSION_SECRET/);
     } finally {
       process.env.SESSION_SECRET = original;
     }
@@ -219,41 +263,41 @@ describe("session crypto", () => {
   it("round-trips signUserId and verifySignedToken and rejects tampering", () => {
     const userId = "11111111-2222-4333-8444-555555555555";
     const token = signUserId(userId);
-    assert.equal(verifySignedToken(token), userId);
+    expect(verifySignedToken(token)).toBe(userId);
 
     const tamperedUuid = `2${token.slice(1)}`;
-    assert.equal(verifySignedToken(tamperedUuid), null);
+    expect(verifySignedToken(tamperedUuid)).toBeNull();
 
     const lastChar = token[token.length - 1];
     const replacement = lastChar === "a" ? "b" : "a";
     const tamperedSig = `${token.slice(0, -1)}${replacement}`;
-    assert.equal(verifySignedToken(tamperedSig), null);
+    expect(verifySignedToken(tamperedSig)).toBeNull();
   });
 
   it("parseCookies handles malformed percent-encoding without throwing", () => {
     const parsed = parseCookies("sid=abc%E0%A4%A; other=ok");
-    assert.equal(parsed.sid, "abc%E0%A4%A");
-    assert.equal(parsed.other, "ok");
+    expect(parsed.sid).toBe("abc%E0%A4%A");
+    expect(parsed.other).toBe("ok");
   });
 
   it("hashRecoveryCode normalizes dashes/spaces/lowercase and rejects invalid lengths", () => {
     const raw = "0123456789abcdef0123456789abcdef";
     const formatted = "0123-4567-89ab-cdef 0123-4567-89AB-CDEF";
-    assert.equal(hashRecoveryCode(raw), hashRecoveryCode(formatted));
-    assert.equal(hashRecoveryCode("too-short"), null);
-    assert.equal(hashRecoveryCode(null), null);
+    expect(hashRecoveryCode(raw)).toBe(hashRecoveryCode(formatted));
+    expect(hashRecoveryCode("too-short")).toBeNull();
+    expect(hashRecoveryCode(null)).toBeNull();
   });
 });
 
 describe("API user isolation and recovery flow", () => {
-  let server;
-  let baseUrl;
+  let server: Server;
+  let baseUrl: string;
 
   beforeEach(async () => {
     const app = createApp({ db: createInMemoryNeonDb(), getNow: () => FIXED_DATE });
-    await new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
       server = app.listen(0, "127.0.0.1", () => {
-        const { port } = server.address();
+        const { port } = server.address() as AddressInfo;
         baseUrl = `http://127.0.0.1:${port}`;
         resolve();
       });
@@ -262,14 +306,14 @@ describe("API user isolation and recovery flow", () => {
 
   afterEach(async () => {
     server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
   it("issues HttpOnly SameSite=Lax sid cookie and isolates patterns per user", async () => {
     const resA1 = await fetch(`${baseUrl}/api/states`);
-    assert.equal(resA1.status, 200);
-    const setCookieA = resA1.headers.get("set-cookie");
-    assert.match(setCookieA, /^sid=[^;]+; HttpOnly; SameSite=Lax; Path=\/; Max-Age=31536000/);
+    expect(resA1.status).toBe(200);
+    const setCookieA = resA1.headers.get("set-cookie") ?? "";
+    expect(setCookieA).toMatch(/^sid=[^;]+; HttpOnly; SameSite=Lax; Path=\/; Max-Age=31536000/);
     const cookieA = setCookieA.split(";")[0];
 
     const saveRes = await fetch(`${baseUrl}/api/states`, {
@@ -277,28 +321,28 @@ describe("API user isolation and recovery flow", () => {
       headers: { "Content-Type": "application/json", Cookie: cookieA },
       body: JSON.stringify({ state: VALID_STATE }),
     });
-    assert.equal(saveRes.status, 201);
+    expect(saveRes.status).toBe(201);
 
     const resA2 = await fetch(`${baseUrl}/api/states`, { headers: { Cookie: cookieA } });
-    const bodyA = await resA2.json();
-    assert.equal(bodyA.states.length, 1);
+    const bodyA = (await resA2.json()) as { states: unknown[] };
+    expect(bodyA.states.length).toBe(1);
 
     const resB = await fetch(`${baseUrl}/api/states`);
-    const bodyB = await resB.json();
-    assert.equal(bodyB.states.length, 0);
+    const bodyB = (await resB.json()) as { states: unknown[] };
+    expect(bodyB.states.length).toBe(0);
 
     const tamperedCookie = `${cookieA.slice(0, -1)}${cookieA.endsWith("a") ? "b" : "a"}`;
     const resTampered = await fetch(`${baseUrl}/api/states`, {
       headers: { Cookie: tamperedCookie },
     });
-    const bodyTampered = await resTampered.json();
-    assert.equal(bodyTampered.states.length, 0);
-    assert.ok(resTampered.headers.get("set-cookie")?.startsWith("sid="));
+    const bodyTampered = (await resTampered.json()) as { states: unknown[] };
+    expect(bodyTampered.states.length).toBe(0);
+    expect(resTampered.headers.get("set-cookie")?.startsWith("sid=")).toBe(true);
   });
 
   it("recovers user patterns with a recovery code and enforces rate limits", async () => {
     const initA = await fetch(`${baseUrl}/api/states`);
-    const cookieA = initA.headers.get("set-cookie").split(";")[0];
+    const cookieA = (initA.headers.get("set-cookie") ?? "").split(";")[0];
 
     await fetch(`${baseUrl}/api/states`, {
       method: "POST",
@@ -310,38 +354,38 @@ describe("API user isolation and recovery flow", () => {
       method: "POST",
       headers: { Cookie: cookieA },
     });
-    assert.equal(codeRes.status, 201);
-    const { recoveryCode } = await codeRes.json();
-    assert.match(recoveryCode, /^[0-9A-F]{4}(-[0-9A-F]{4}){7}$/);
+    expect(codeRes.status).toBe(201);
+    const { recoveryCode } = (await codeRes.json()) as { recoveryCode: string };
+    expect(recoveryCode).toMatch(/^[0-9A-F]{4}(-[0-9A-F]{4}){7}$/);
 
     const restoreRes = await fetch(`${baseUrl}/api/session/restore`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.1" },
       body: JSON.stringify({ recoveryCode }),
     });
-    assert.equal(restoreRes.status, 200);
-    const restoredCookie = restoreRes.headers.get("set-cookie").split(";")[0];
-    assert.equal(restoredCookie, cookieA);
+    expect(restoreRes.status).toBe(200);
+    const restoredCookie = (restoreRes.headers.get("set-cookie") ?? "").split(";")[0];
+    expect(restoredCookie).toBe(cookieA);
 
     const statesRes = await fetch(`${baseUrl}/api/states`, {
       headers: { Cookie: restoredCookie },
     });
-    const { states } = await statesRes.json();
-    assert.equal(states.length, 1);
+    const { states } = (await statesRes.json()) as { states: unknown[] };
+    expect(states.length).toBe(1);
 
     const badFormatRes = await fetch(`${baseUrl}/api/session/restore`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.2" },
       body: JSON.stringify({ recoveryCode: "bad" }),
     });
-    assert.equal(badFormatRes.status, 400);
+    expect(badFormatRes.status).toBe(400);
 
     const unknownRes = await fetch(`${baseUrl}/api/session/restore`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.2" },
       body: JSON.stringify({ recoveryCode: "F".repeat(32) }),
     });
-    assert.equal(unknownRes.status, 404);
+    expect(unknownRes.status).toBe(404);
 
     for (let i = 0; i < 3; i++) {
       await fetch(`${baseUrl}/api/session/restore`, {
@@ -355,6 +399,6 @@ describe("API user isolation and recovery flow", () => {
       headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.2" },
       body: JSON.stringify({ recoveryCode: "F".repeat(32) }),
     });
-    assert.equal(rateLimitedRes.status, 429);
+    expect(rateLimitedRes.status).toBe(429);
   });
 });

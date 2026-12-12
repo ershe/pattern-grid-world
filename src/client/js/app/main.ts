@@ -1,0 +1,210 @@
+import "../../css/styles.css";
+import { calculateSymmetryPoints } from "../symmetry/index.ts";
+import { createAchievementDialog } from "./achievement-dialog.ts";
+import { fetchSavedPatterns, savePatternRequest, type SavePatternPayload } from "./api.ts";
+import { BLACKOUT_HOLD_MS, PULSE_DURATION_MS } from "./constants.ts";
+import { createGridController, type GridController } from "./grid.ts";
+import { createMobileNavController } from "./mobile-nav.ts";
+import { createPatternsDrawer, type PatternsDrawer } from "./patterns-drawer.ts";
+import { createStatsController, formatDuration } from "./stats.ts";
+import { getEntryPoints, getSavedGridSide, getSavedTotalScore, persistTotalScore } from "./storage.ts";
+
+function requireElement<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) {
+    throw new Error(`Missing required element #${id}`);
+  }
+  return el as T;
+}
+
+const statusElement = requireElement<HTMLElement>("status-message");
+const saveButton = requireElement<HTMLButtonElement>("save-pattern");
+const toggleEraseButton = requireElement<HTMLButtonElement>("toggle-erase-mode");
+const clearButton = requireElement<HTMLButtonElement>("clear-pattern");
+const liveStatsElement = requireElement<HTMLElement>("live-stats");
+
+function setStatus(message: string, isError = false): void {
+  statusElement.textContent = message;
+  statusElement.classList.toggle("text-red-400", isError);
+  statusElement.classList.toggle("text-white/55", !isError);
+}
+
+createMobileNavController({
+  navElement: requireElement<HTMLElement>("header-nav"),
+  toggleButton: requireElement<HTMLButtonElement>("toggle-header-nav"),
+  toggleIcon: document.getElementById("toggle-header-nav-icon") as SVGElement | null,
+});
+
+const stats = createStatsController({
+  liveStatsElement,
+  liveClockElement: requireElement<HTMLElement>("live-clock"),
+  liveTriggersElement: requireElement<HTMLElement>("live-triggers"),
+  totalScoreElement: requireElement<HTMLElement>("total-score"),
+  initialScore: getSavedTotalScore(),
+});
+
+let grid: GridController;
+let drawer: PatternsDrawer;
+
+const achievementDialog = createAchievementDialog({
+  dialog: requireElement<HTMLDialogElement>("achievement-dialog"),
+  rarityEl: requireElement<HTMLElement>("achievement-rarity"),
+  headingEl: requireElement<HTMLElement>("achievement-heading"),
+  pointsEl: requireElement<HTMLElement>("achievement-points"),
+  totalScoreEl: requireElement<HTMLElement>("achievement-total-score"),
+  gridSizeEl: requireElement<HTMLElement>("achievement-grid-size"),
+  durationEl: requireElement<HTMLElement>("achievement-duration"),
+  triggersEl: requireElement<HTMLElement>("achievement-triggers"),
+  closeButton: requireElement<HTMLButtonElement>("close-achievement-dialog"),
+  onClose: () => grid.getCells()[0]?.focus(),
+});
+
+interface SavePatternOptions {
+  achievement?: string | null;
+  durationMs?: number | null;
+  triggers?: number | null;
+  points?: number | null;
+}
+
+async function savePattern({
+  achievement = null,
+  durationMs = null,
+  triggers = null,
+  points = null,
+}: SavePatternOptions = {}): Promise<void> {
+  const payload: SavePatternPayload = { state: grid.serializeState() };
+  if (achievement) payload.achievement = achievement;
+  if (typeof durationMs === "number") payload.duration_ms = durationMs;
+  if (typeof triggers === "number") payload.triggers = triggers;
+  if (typeof points === "number") payload.points = points;
+
+  try {
+    await savePatternRequest(payload);
+    if (!achievement) {
+      setStatus("Pattern saved.");
+    }
+    if (drawer.isOpen()) {
+      await drawer.refresh();
+    }
+  } catch (err) {
+    setStatus(err instanceof Error ? err.message : "Failed to save pattern.", true);
+  }
+}
+
+drawer = createPatternsDrawer({
+  drawer: requireElement<HTMLElement>("patterns-drawer"),
+  backdrop: requireElement<HTMLElement>("patterns-backdrop"),
+  listElement: requireElement<HTMLElement>("pattern-list"),
+  toggleButton: requireElement<HTMLButtonElement>("toggle-patterns"),
+  closeButton: requireElement<HTMLButtonElement>("close-patterns-drawer"),
+  onSelectPattern: (entry) => {
+    grid.applyPatternString(entry.state, entry.achievement ?? null, {
+      durationMs: entry.duration_ms ?? null,
+      triggers: entry.triggers ?? null,
+    });
+    const label = entry.achievement
+      ? `${entry.achievement} (#${entry.id}) — read-only`
+      : `pattern #${entry.id}`;
+    setStatus(`Loaded ${label}.`);
+  },
+  onRestored: async () => {
+    persistTotalScore(0);
+    await syncTotalScoreFromArchive();
+    setStatus("Patterns restored from recovery code.");
+  },
+  onError: (message) => setStatus(message, true),
+});
+
+grid = createGridController({
+  gridElement: requireElement<HTMLElement>("triangle-grid"),
+  gridSizeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>(".grid-size-btn")),
+  toggleEraseButton,
+  stats,
+  onStatus: setStatus,
+  onCohesionAchieved: (kind) => {
+    const gridSide = grid.getCurrentSide();
+    const elapsedMs = stats.getElapsedMs();
+    const completedTriggers = stats.getTriggerCount();
+    const reward = calculateSymmetryPoints(kind, gridSide);
+
+    const started = grid.scheduleCohesionReset(PULSE_DURATION_MS + BLACKOUT_HOLD_MS, () => {
+      liveStatsElement.classList.add("hidden");
+      setStatus(`${kind} archived (+${reward.points.toLocaleString()} pts) — blank slate.`);
+      achievementDialog.show({
+        kind,
+        elapsedMs,
+        triggers: completedTriggers,
+        reward,
+        totalScore: stats.getTotalScore(),
+        gridSide,
+      });
+    });
+
+    if (!started) return;
+
+    stats.setTotalScore(stats.getTotalScore() + reward.points);
+    stats.updateLiveStats(elapsedMs);
+    stats.stopClock(false);
+    stats.resetAttempt();
+
+    setStatus(
+      `Congratulations! ${kind} achieved (+${reward.points.toLocaleString()} pts) in ${formatDuration(elapsedMs)} — saving...`,
+    );
+    void savePattern({
+      achievement: kind,
+      durationMs: elapsedMs,
+      triggers: completedTriggers,
+      points: reward.points,
+    });
+  },
+});
+
+async function syncTotalScoreFromArchive(): Promise<void> {
+  try {
+    const states = await fetchSavedPatterns();
+    const archiveTotal = states.reduce((sum, entry) => sum + getEntryPoints(entry), 0);
+    stats.setTotalScore(Math.max(stats.getTotalScore(), archiveTotal));
+  } catch {
+    // Keep locally cached score if archive is temporarily unreachable.
+  }
+}
+
+void syncTotalScoreFromArchive();
+grid.buildGrid(getSavedGridSide());
+
+const initialCell = grid.getCells()[0];
+if (initialCell) {
+  initialCell.classList.add("initial-focus");
+  initialCell.focus({ preventScroll: true });
+  initialCell.addEventListener(
+    "blur",
+    () => initialCell.classList.remove("initial-focus"),
+    { once: true },
+  );
+  initialCell.addEventListener(
+    "pointerdown",
+    () => initialCell.classList.remove("initial-focus"),
+    { once: true },
+  );
+}
+
+saveButton.addEventListener("click", () => {
+  if (grid.isReadOnly()) {
+    setStatus("Completed pattern is already archived.");
+    return;
+  }
+  void savePattern({
+    durationMs: stats.getElapsedMs(),
+    triggers: stats.getTriggerCount(),
+  });
+});
+
+toggleEraseButton.addEventListener("click", () => {
+  const nextEraseMode = !grid.isEraseMode();
+  grid.setEraseMode(nextEraseMode);
+  setStatus(
+    nextEraseMode ? "Erase mode active — tap any triangle to clear it." : "Draw mode active.",
+  );
+});
+
+clearButton.addEventListener("click", () => grid.clearGrid());

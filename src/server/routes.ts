@@ -1,56 +1,66 @@
-const express = require("express");
-const {
+import express, { type Request, type Router } from "express";
+import { calculateSymmetryPoints, detectGridCohesion } from "../client/js/symmetry/index.ts";
+import {
   DEFAULT_LIST_LIMIT,
-  listStates,
   createState,
-  setRecoveryHash,
   findUserByRecoveryHash,
-} = require("./db");
-const {
+  listStates,
+  setRecoveryHash,
+  type DbClient,
+} from "./db.ts";
+import {
   generateRecoveryCode,
   hashRecoveryCode,
   setSessionCookie,
-} = require("./session");
+  type AuthenticatedRequest,
+} from "./session.ts";
 
-const MIN_GRID_SIDE = 4;
-const MAX_GRID_SIDE = 16;
-const ALLOWED_GRID_SIDES = new Set([4, 6, 8, 12, 16]);
+export const MIN_GRID_SIDE = 4;
+export const MAX_GRID_SIDE = 16;
+export const ALLOWED_GRID_SIDES: ReadonlySet<number> = new Set([4, 6, 8, 12, 16]);
 const STATE_TOKEN_REGEX = /^[0-4]$/;
 const TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
-let symmetryEnginePromise = null;
+export interface ValidatedStatePayload {
+  state: string;
+  side: number;
+  tokens: number[];
+  dateCreated: string;
+  achievement: string | null;
+  durationMs: number | null;
+  triggers: number | null;
+  points: number | null;
+}
 
-function getSymmetryEngine() {
-  if (!symmetryEnginePromise) {
-    symmetryEnginePromise = import("../client/js/symmetry/index.js");
-  }
-  return symmetryEnginePromise;
+export type ValidationResult =
+  | { ok: true; value: ValidatedStatePayload }
+  | { ok: false; error: string };
+
+export interface RouterDeps {
+  db: DbClient;
+  getNow?: () => Date;
 }
 
 /**
  * Formats a Date into "YYYY-MM-DD HH:MM:SS" in local time.
- * @param {Date} date
- * @returns {string}
  */
-function formatTimestamp(date) {
-  const pad = (value) => String(value).padStart(2, "0");
+function formatTimestamp(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours()
+    date.getHours(),
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 /**
  * Validates and normalizes an incoming pattern state payload.
- * @param {unknown} body
- * @param {() => Date} getNow
- * @returns {{ ok: true, value: { state: string, side: number, tokens: number[], dateCreated: string, achievement: string | null, durationMs: number | null, triggers: number | null, points: number | null } } | { ok: false, error: string }}
  */
-function validateStatePayload(body, getNow) {
+export function validateStatePayload(body: unknown, getNow: () => Date): ValidationResult {
   if (!body || typeof body !== "object") {
     return { ok: false, error: "Request body must be a JSON object." };
   }
 
-  const rawState = typeof body.state === "string" ? body.state.trim() : "";
+  const record = body as Record<string, unknown>;
+  const rawState = typeof record.state === "string" ? record.state.trim() : "";
   const rawTokens = rawState ? rawState.split(/\s+/) : [];
   const side = Math.sqrt(rawTokens.length);
   const allDigitsValid = rawTokens.every((token) => STATE_TOKEN_REGEX.test(token));
@@ -68,9 +78,9 @@ function validateStatePayload(body, getNow) {
     };
   }
 
-  let dateCreated;
-  if (body.date_created !== undefined && body.date_created !== null) {
-    const trimmedDate = typeof body.date_created === "string" ? body.date_created.trim() : "";
+  let dateCreated: string;
+  if (record.date_created !== undefined && record.date_created !== null) {
+    const trimmedDate = typeof record.date_created === "string" ? record.date_created.trim() : "";
     if (!TIMESTAMP_REGEX.test(trimmedDate)) {
       return {
         ok: false,
@@ -85,20 +95,22 @@ function validateStatePayload(body, getNow) {
   const normalizedState = rawTokens.join(" ");
   const tokens = rawTokens.map(Number);
   const achievement =
-    typeof body.achievement === "string" && body.achievement.trim().length > 0
-      ? body.achievement.trim().slice(0, 100)
+    typeof record.achievement === "string" && record.achievement.trim().length > 0
+      ? record.achievement.trim().slice(0, 100)
       : null;
   const durationMs =
-    typeof body.duration_ms === "number" && Number.isFinite(body.duration_ms) && body.duration_ms >= 0
-      ? Math.round(body.duration_ms)
+    typeof record.duration_ms === "number" &&
+    Number.isFinite(record.duration_ms) &&
+    record.duration_ms >= 0
+      ? Math.round(record.duration_ms)
       : null;
   const triggers =
-    typeof body.triggers === "number" && Number.isInteger(body.triggers) && body.triggers >= 0
-      ? body.triggers
+    typeof record.triggers === "number" && Number.isInteger(record.triggers) && record.triggers >= 0
+      ? record.triggers
       : null;
   const points =
-    typeof body.points === "number" && Number.isInteger(body.points) && body.points >= 0
-      ? body.points
+    typeof record.points === "number" && Number.isInteger(record.points) && record.points >= 0
+      ? record.points
       : null;
 
   return {
@@ -118,17 +130,15 @@ function validateStatePayload(body, getNow) {
 
 /**
  * Creates the API router for saved triangle grid patterns.
- * @param {{ db: import("@neondatabase/serverless").NeonQueryFunction<false, false>, getNow?: () => Date }} deps
- * @returns {express.Router}
  */
-function createStatesRouter({ db, getNow = () => new Date() }) {
+export function createStatesRouter({ db, getNow = () => new Date() }: RouterDeps): Router {
   const router = express.Router();
 
   router.get("/", async (req, res, next) => {
     try {
       const requestedLimit = Number(req.query?.limit);
       const limit = Number.isInteger(requestedLimit) ? requestedLimit : DEFAULT_LIST_LIMIT;
-      const rows = await listStates(db, req.userId, limit);
+      const rows = await listStates(db, (req as AuthenticatedRequest).userId, limit);
       res.json({ states: rows });
     } catch (err) {
       next(err);
@@ -143,15 +153,14 @@ function createStatesRouter({ db, getNow = () => new Date() }) {
     }
 
     try {
-      const { detectGridCohesion, calculateSymmetryPoints } = await getSymmetryEngine();
       const { state, side, tokens, dateCreated, achievement, durationMs, triggers, points } =
         validation.value;
 
       const cohesion = detectGridCohesion(tokens, side);
-      let verifiedAchievement = null;
-      let verifiedPoints = null;
+      let verifiedAchievement: string | null = null;
+      let verifiedPoints: number | null = null;
 
-      if (cohesion.achieved) {
+      if (cohesion.achieved && cohesion.kind) {
         if (achievement && achievement !== cohesion.kind) {
           res.status(400).json({ error: "Achievement does not match detected pattern symmetry." });
           return;
@@ -165,7 +174,7 @@ function createStatesRouter({ db, getNow = () => new Date() }) {
         return;
       }
 
-      const result = await createState(db, req.userId, {
+      const result = await createState(db, (req as AuthenticatedRequest).userId, {
         state,
         dateCreated,
         achievement: verifiedAchievement,
@@ -188,14 +197,11 @@ const RESTORE_MAX_TRACKED_IPS = 1000;
 
 /**
  * Creates a bounded in-memory sliding-window rate limiter keyed by client IP.
- * @param {() => number} getNowMs
- * @returns {(ip: string) => boolean}
  */
-function createRestoreRateLimiter(getNowMs) {
-  /** @type {Map<string, number[]>} */
-  const attemptsByIp = new Map();
+function createRestoreRateLimiter(getNowMs: () => number): (ip: string) => boolean {
+  const attemptsByIp = new Map<string, number[]>();
 
-  return (ip) => {
+  return (ip: string): boolean => {
     const now = getNowMs();
     const cutoff = now - RESTORE_WINDOW_MS;
 
@@ -228,10 +234,8 @@ function createRestoreRateLimiter(getNowMs) {
 
 /**
  * Extracts a best-effort client IP from the request.
- * @param {import("express").Request} req
- * @returns {string}
  */
-function getClientIp(req) {
+function getClientIp(req: Request): string {
   const forwarded = String(req.headers["x-forwarded-for"] || "")
     .split(",")[0]
     .trim();
@@ -240,10 +244,8 @@ function getClientIp(req) {
 
 /**
  * Creates the API router for session recovery and sync.
- * @param {{ db: import("@neondatabase/serverless").NeonQueryFunction<false, false>, getNow?: () => Date }} deps
- * @returns {express.Router}
  */
-function createSessionRouter({ db, getNow = () => new Date() }) {
+export function createSessionRouter({ db, getNow = () => new Date() }: RouterDeps): Router {
   const router = express.Router();
   const allowRestoreAttempt = createRestoreRateLimiter(() => getNow().getTime());
 
@@ -251,7 +253,10 @@ function createSessionRouter({ db, getNow = () => new Date() }) {
     try {
       const code = generateRecoveryCode();
       const hash = hashRecoveryCode(code);
-      await setRecoveryHash(db, req.userId, hash);
+      if (!hash) {
+        throw new Error("Generated recovery code could not be hashed.");
+      }
+      await setRecoveryHash(db, (req as AuthenticatedRequest).userId, hash);
       res.status(201).json({ recoveryCode: code });
     } catch (err) {
       next(err);
@@ -264,7 +269,8 @@ function createSessionRouter({ db, getNow = () => new Date() }) {
       return;
     }
 
-    const hash = hashRecoveryCode(req.body?.recoveryCode);
+    const body = req.body as { recoveryCode?: unknown } | undefined;
+    const hash = hashRecoveryCode(body?.recoveryCode);
     if (!hash) {
       res.status(400).json({ error: "Invalid recovery code format." });
       return;
@@ -286,12 +292,3 @@ function createSessionRouter({ db, getNow = () => new Date() }) {
 
   return router;
 }
-
-module.exports = {
-  MIN_GRID_SIDE,
-  MAX_GRID_SIDE,
-  ALLOWED_GRID_SIDES,
-  validateStatePayload,
-  createStatesRouter,
-  createSessionRouter,
-};

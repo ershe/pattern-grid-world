@@ -1,14 +1,12 @@
-import { is2x2Periodic, isTransformInvariant } from "./transforms.js";
+import { is2x2Periodic, isTransformInvariant } from "./transforms.ts";
+import type { CohesionResult } from "./types.ts";
 
 /**
  * Checks whether every cell in the grid has a triangle and the full N×N grid
  * satisfies one of the 9 D4 point symmetries (Tier 1 -> Tier 2 -> Tier 3)
  * or non-trivial 2×2 periodic tessellation.
- * @param {number[]} states
- * @param {number} cols
- * @returns {{ achieved: boolean, kind: string | null }}
  */
-export function detectGridCohesion(states, cols) {
+export function detectGridCohesion(states: readonly number[], cols: number): CohesionResult {
   if (states.length === 0 || states.some((s) => s < 1 || s > 4)) {
     return { achieved: false, kind: null };
   }

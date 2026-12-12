@@ -1,21 +1,22 @@
-const { resolveDatabaseUrl, openDatabase, initSchema } = require("../src/server/db");
-const { createApp } = require("../src/server/app");
-const { getSecret } = require("../src/server/session");
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Express } from "express";
+import { createApp } from "../src/server/app.ts";
+import { initSchema, openDatabase, resolveDatabaseUrl } from "../src/server/db.ts";
+import { getSecret } from "../src/server/session.ts";
 
-let appPromise = null;
+let appPromise: Promise<Express> | null = null;
 
 /**
  * Lazily initializes the Neon client, schema, and Express app once per warm instance.
- * @returns {Promise<import("express").Express>}
  */
-function getApp() {
+function getApp(): Promise<Express> {
   if (!appPromise) {
     appPromise = (async () => {
       getSecret();
       const db = await openDatabase(resolveDatabaseUrl());
       await initSchema(db);
       return createApp({ db });
-    })().catch((err) => {
+    })().catch((err: unknown) => {
       appPromise = null;
       throw err;
     });
@@ -25,24 +26,26 @@ function getApp() {
 
 /**
  * Vercel Serverless Function entrypoint.
- * @param {import("http").IncomingMessage} req
- * @param {import("http").ServerResponse} res
  */
-module.exports = async function handler(req, res) {
+export default async function handler(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   try {
     const app = await getApp();
-    await new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       res.on("finish", resolve);
       res.on("close", resolve);
       res.on("error", reject);
       app(req, res);
     });
   } catch (err) {
-    console.error("Vercel handler initialization failed:", err.message);
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("Vercel handler initialization failed:", message);
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify({ error: "Internal server error" }));
     }
   }
-};
+}

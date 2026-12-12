@@ -1,12 +1,14 @@
-import { calculateSymmetryPoints } from "../symmetry/index.js";
+import { calculateSymmetryPoints } from "../symmetry/index.ts";
+import type { PatternEntry } from "./api.ts";
 import {
   ALLOWED_GRID_SIDES,
   DEFAULT_GRID_SIDE,
   STORAGE_KEY_GRID_SIDE,
+  STORAGE_KEY_MOBILE_NAV_MINIMIZED,
   STORAGE_KEY_TOTAL_SCORE,
-} from "./constants.js";
+} from "./constants.ts";
 
-export function getSavedGridSide() {
+export function getSavedGridSide(): number {
   try {
     const saved = Number(window.localStorage.getItem(STORAGE_KEY_GRID_SIDE));
     return ALLOWED_GRID_SIDES.has(saved) ? saved : DEFAULT_GRID_SIDE;
@@ -15,7 +17,7 @@ export function getSavedGridSide() {
   }
 }
 
-export function persistGridSide(side) {
+export function persistGridSide(side: number): void {
   try {
     window.localStorage.setItem(STORAGE_KEY_GRID_SIDE, String(side));
   } catch {
@@ -23,7 +25,7 @@ export function persistGridSide(side) {
   }
 }
 
-export function getSavedTotalScore() {
+export function getSavedTotalScore(): number {
   try {
     const saved = Number(window.localStorage.getItem(STORAGE_KEY_TOTAL_SCORE));
     return Number.isFinite(saved) && saved >= 0 ? Math.round(saved) : 0;
@@ -32,7 +34,7 @@ export function getSavedTotalScore() {
   }
 }
 
-export function persistTotalScore(totalScore) {
+export function persistTotalScore(totalScore: number): void {
   try {
     window.localStorage.setItem(STORAGE_KEY_TOTAL_SCORE, String(totalScore));
   } catch {
@@ -40,7 +42,23 @@ export function persistTotalScore(totalScore) {
   }
 }
 
-export function getEntryPoints(entry) {
+export function getSavedMobileNavMinimized(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY_MOBILE_NAV_MINIMIZED) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function persistMobileNavMinimized(minimized: boolean): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY_MOBILE_NAV_MINIMIZED, String(minimized));
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
+
+export function getEntryPoints(entry: Pick<PatternEntry, "points" | "achievement" | "state">): number {
   if (typeof entry.points === "number" && entry.points >= 0) {
     return entry.points;
   }

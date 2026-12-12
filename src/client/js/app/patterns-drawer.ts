@@ -1,13 +1,37 @@
-import { evaluateGridSynergy } from "../symmetry/index.js";
-import { fetchSavedPatterns, generateRecoveryCode, restoreSession } from "./api.js";
-import { MAX_STATE } from "./constants.js";
-import { formatDuration } from "./stats.js";
-import { getEntryPoints } from "./storage.js";
+import { evaluateGridSynergy } from "../symmetry/index.ts";
+import { fetchSavedPatterns, generateRecoveryCode, restoreSession, type PatternEntry } from "./api.ts";
+import { MAX_STATE } from "./constants.ts";
+import { formatDuration } from "./stats.ts";
+import { getEntryPoints } from "./storage.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const COPY_FEEDBACK_MS = 1500;
+const CUSTOM_GROUP_LABEL = "Custom Patterns";
 
-function createCopyIconSvg(copied = false) {
+export interface PatternsDrawerOptions {
+  drawer: HTMLElement;
+  backdrop: HTMLElement;
+  listElement: HTMLElement;
+  toggleButton: HTMLButtonElement;
+  closeButton: HTMLButtonElement;
+  onSelectPattern: (entry: PatternEntry) => void;
+  onRestored?: () => Promise<void> | void;
+  onError: (message: string) => void;
+}
+
+export interface PatternsDrawer {
+  open: () => void;
+  close: () => void;
+  isOpen: () => boolean;
+  refresh: () => Promise<void>;
+  toggle: () => Promise<void>;
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
+}
+
+function createCopyIconSvg(copied = false): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 20 20");
   svg.setAttribute("fill", "none");
@@ -29,7 +53,7 @@ function createCopyIconSvg(copied = false) {
   return svg;
 }
 
-function createCopySequenceButton(state, onError) {
+function createCopySequenceButton(state: string, onError: (message: string) => void): HTMLButtonElement {
   const copyBtn = document.createElement("button");
   copyBtn.type = "button";
   copyBtn.className =
@@ -38,7 +62,7 @@ function createCopySequenceButton(state, onError) {
   copyBtn.title = "Copy state sequence";
   copyBtn.appendChild(createCopyIconSvg(false));
 
-  let resetTimerId = null;
+  let resetTimerId: ReturnType<typeof setTimeout> | null = null;
   copyBtn.addEventListener("click", async () => {
     const sequence = String(state ?? "").trim();
     if (!sequence) return;
@@ -64,11 +88,10 @@ function createCopySequenceButton(state, onError) {
   return copyBtn;
 }
 
-function createPatternThumbnailSvg(stateString) {
+function createPatternThumbnailSvg(stateString: string): SVGSVGElement {
   const tokens = String(stateString).trim().split(/\s+/).map(Number);
   const side = Math.sqrt(tokens.length);
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
+  const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${side} ${side}`);
   svg.setAttribute("aria-hidden", "true");
   svg.classList.add(
@@ -78,7 +101,7 @@ function createPatternThumbnailSvg(stateString) {
     "rounded-md",
     "bg-black/60",
     "border",
-    "border-white/10"
+    "border-white/[0.06]",
   );
 
   if (!Number.isInteger(side) || side <= 0) return svg;
@@ -95,7 +118,7 @@ function createPatternThumbnailSvg(stateString) {
     else if (state === 3) points = `${x + 1},${y + 1} ${x},${y + 1} ${x + 1},${y}`;
     else points = `${x},${y + 1} ${x},${y} ${x + 1},${y + 1}`;
 
-    const poly = document.createElementNS(ns, "polygon");
+    const poly = document.createElementNS(SVG_NS, "polygon");
     poly.setAttribute("points", points);
     poly.setAttribute("fill", themes[idx]?.color || "#94a3b8");
     svg.appendChild(poly);
@@ -104,9 +127,7 @@ function createPatternThumbnailSvg(stateString) {
   return svg;
 }
 
-const CUSTOM_GROUP_LABEL = "Custom Patterns";
-
-export function sortAndGroupPatterns(states) {
+export function sortAndGroupPatterns(states: readonly PatternEntry[]): Map<string, PatternEntry[]> {
   const sorted = [...states].sort((a, b) => {
     const typeA = a.achievement || "";
     const typeB = b.achievement || "";
@@ -124,13 +145,15 @@ export function sortAndGroupPatterns(states) {
     return (b.id || 0) - (a.id || 0);
   });
 
-  const groups = new Map();
+  const groups = new Map<string, PatternEntry[]>();
   for (const entry of sorted) {
     const groupName = entry.achievement || CUSTOM_GROUP_LABEL;
-    if (!groups.has(groupName)) {
-      groups.set(groupName, []);
+    let groupEntries = groups.get(groupName);
+    if (!groupEntries) {
+      groupEntries = [];
+      groups.set(groupName, groupEntries);
     }
-    groups.get(groupName).push(entry);
+    groupEntries.push(entry);
   }
   return groups;
 }
@@ -144,8 +167,8 @@ export function createPatternsDrawer({
   onSelectPattern,
   onRestored,
   onError,
-}) {
-  function open() {
+}: PatternsDrawerOptions): PatternsDrawer {
+  function open(): void {
     backdrop.classList.remove("hidden");
     drawer.classList.remove("hidden");
     drawer.classList.add("flex");
@@ -154,7 +177,7 @@ export function createPatternsDrawer({
     closeButton.focus();
   }
 
-  function close() {
+  function close(): void {
     if (drawer.contains(document.activeElement)) {
       toggleButton.focus();
     }
@@ -165,18 +188,18 @@ export function createPatternsDrawer({
     toggleButton.setAttribute("aria-expanded", "false");
   }
 
-  function isOpen() {
+  function isOpen(): boolean {
     return !drawer.classList.contains("hidden");
   }
 
-  async function refresh() {
+  async function refresh(): Promise<void> {
     const states = await fetchSavedPatterns();
     listElement.innerHTML = "";
 
     if (states.length === 0) {
       const emptyItem = document.createElement("li");
       emptyItem.className =
-        "p-4 text-center text-sm text-white/60 border border-dashed border-white/10 rounded-xl";
+        "p-4 text-center text-sm text-white/50 border border-dashed border-white/[0.07] rounded-xl";
       emptyItem.textContent = "No saved patterns yet. Place triangles and tap Save.";
       listElement.appendChild(emptyItem);
       return;
@@ -197,66 +220,66 @@ export function createPatternsDrawer({
       listElement.appendChild(header);
 
       entries.forEach((entry) => {
-      const item = document.createElement("li");
-      item.className = "flex items-center gap-1.5";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className =
-        "min-w-0 flex-1 flex items-center gap-3 text-left p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.12] border border-white/10 hover:border-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
+        const item = document.createElement("li");
+        item.className = "flex items-center gap-1.5";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className =
+          "min-w-0 flex-1 flex items-center gap-3 text-left p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.06] active:bg-white/[0.1] border border-white/[0.06] hover:border-white/[0.14] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
 
-      button.appendChild(createPatternThumbnailSvg(entry.state));
+        button.appendChild(createPatternThumbnailSvg(entry.state));
 
-      const details = document.createElement("div");
-      details.className = "min-w-0 flex-1 flex flex-col gap-1";
+        const details = document.createElement("div");
+        details.className = "min-w-0 flex-1 flex flex-col gap-1";
 
-      const titleRow = document.createElement("div");
-      titleRow.className = "flex items-center gap-2 min-w-0";
+        const titleRow = document.createElement("div");
+        titleRow.className = "flex items-center gap-2 min-w-0";
 
-      const tokens = String(entry.state).trim().split(/\s+/);
-      const side = Math.sqrt(tokens.length);
-      const gridLabel = Number.isInteger(side) ? `${side}×${side}` : "Grid";
+        const tokens = String(entry.state).trim().split(/\s+/);
+        const side = Math.sqrt(tokens.length);
+        const gridLabel = Number.isInteger(side) ? `${side}×${side}` : "Grid";
 
-      const title = document.createElement("span");
-      title.className = "text-sm font-semibold text-white truncate";
-      title.textContent = entry.achievement || `${gridLabel} Pattern #${entry.id}`;
-      titleRow.appendChild(title);
+        const title = document.createElement("span");
+        title.className = "text-sm font-semibold text-white truncate";
+        title.textContent = entry.achievement || `${gridLabel} Pattern #${entry.id}`;
+        titleRow.appendChild(title);
 
-      if (entry.achievement) {
-        const badge = document.createElement("span");
-        badge.className =
-          "shrink-0 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded bg-amber-400/15 text-amber-300 border border-amber-400/25";
-        badge.textContent = gridLabel;
-        titleRow.appendChild(badge);
-      }
+        if (entry.achievement) {
+          const badge = document.createElement("span");
+          badge.className =
+            "shrink-0 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded bg-amber-400/15 text-amber-300 border border-amber-400/25";
+          badge.textContent = gridLabel;
+          titleRow.appendChild(badge);
+        }
 
-      details.appendChild(titleRow);
+        details.appendChild(titleRow);
 
-      const metaRow = document.createElement("div");
-      metaRow.className =
-        "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/55 tabular-nums";
-      const metaParts = [];
-      const entryPoints = getEntryPoints(entry);
-      if (entryPoints > 0) metaParts.push(`+${entryPoints.toLocaleString()} pts`);
-      if (typeof entry.duration_ms === "number") metaParts.push(formatDuration(entry.duration_ms));
-      if (typeof entry.triggers === "number") metaParts.push(`${entry.triggers} triggers`);
-      if (entry.date_created) metaParts.push(entry.date_created);
-      metaRow.textContent = metaParts.join(" · ");
-      details.appendChild(metaRow);
+        const metaRow = document.createElement("div");
+        metaRow.className =
+          "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/55 tabular-nums";
+        const metaParts: string[] = [];
+        const entryPoints = getEntryPoints(entry);
+        if (entryPoints > 0) metaParts.push(`+${entryPoints.toLocaleString()} pts`);
+        if (typeof entry.duration_ms === "number") metaParts.push(formatDuration(entry.duration_ms));
+        if (typeof entry.triggers === "number") metaParts.push(`${entry.triggers} triggers`);
+        if (entry.date_created) metaParts.push(entry.date_created);
+        metaRow.textContent = metaParts.join(" · ");
+        details.appendChild(metaRow);
 
-      button.appendChild(details);
-      button.addEventListener("click", () => {
-        onSelectPattern(entry);
-        close();
-      });
+        button.appendChild(details);
+        button.addEventListener("click", () => {
+          onSelectPattern(entry);
+          close();
+        });
 
-      item.appendChild(button);
-      item.appendChild(createCopySequenceButton(entry.state, onError));
-      listElement.appendChild(item);
+        item.appendChild(button);
+        item.appendChild(createCopySequenceButton(entry.state, onError));
+        listElement.appendChild(item);
       });
     });
   }
 
-  async function toggle() {
+  async function toggle(): Promise<void> {
     if (isOpen()) {
       close();
       return;
@@ -266,13 +289,13 @@ export function createPatternsDrawer({
       await refresh();
       open();
     } catch (err) {
-      onError(err.message);
+      onError(getErrorMessage(err, "Failed to load saved patterns."));
     }
   }
 
-  function createBackupSyncSection() {
+  function createBackupSyncSection(): void {
     const section = document.createElement("section");
-    section.className = "mt-auto border-t border-white/10 pt-3 flex flex-col gap-2 text-xs";
+    section.className = "mt-auto border-t border-white/[0.06] pt-3 flex flex-col gap-2 text-xs";
 
     const heading = document.createElement("h3");
     heading.className = "font-semibold uppercase tracking-wider text-white/60";
@@ -285,13 +308,13 @@ export function createPatternsDrawer({
     const getCodeBtn = document.createElement("button");
     getCodeBtn.type = "button";
     getCodeBtn.className =
-      "px-2.5 py-1.5 rounded bg-white/10 hover:bg-white/20 text-white font-medium transition-colors";
+      "px-2.5 py-1.5 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.07] text-white/90 font-medium transition-colors";
     getCodeBtn.textContent = "Get Recovery Code";
     backupRow.appendChild(getCodeBtn);
     section.appendChild(backupRow);
 
     const codeBox = document.createElement("div");
-    codeBox.className = "hidden flex-col gap-1.5 rounded bg-black/40 border border-white/10 p-2";
+    codeBox.className = "hidden flex-col gap-1.5 rounded bg-black/50 border border-white/[0.06] p-2";
 
     const codeRow = document.createElement("div");
     codeRow.className = "flex items-center justify-between gap-2";
@@ -322,12 +345,12 @@ export function createPatternsDrawer({
     restoreInput.placeholder = "XXXX-XXXX-...";
     restoreInput.setAttribute("aria-label", "Recovery code");
     restoreInput.className =
-      "min-w-0 flex-1 px-2 py-1.5 rounded bg-black/40 border border-white/15 text-white placeholder:text-white/30 font-mono text-[11px]";
+      "min-w-0 flex-1 px-2 py-1.5 rounded bg-black/50 border border-white/[0.08] text-white placeholder:text-white/25 font-mono text-[11px]";
 
     const restoreBtn = document.createElement("button");
     restoreBtn.type = "submit";
     restoreBtn.className =
-      "shrink-0 px-2.5 py-1.5 rounded bg-white/10 hover:bg-white/20 text-white font-medium transition-colors";
+      "shrink-0 px-2.5 py-1.5 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.07] text-white/90 font-medium transition-colors";
     restoreBtn.textContent = "Restore Patterns";
 
     restoreForm.append(restoreInput, restoreBtn);
@@ -337,7 +360,7 @@ export function createPatternsDrawer({
     feedbackEl.className = "hidden text-[11px]";
     section.appendChild(feedbackEl);
 
-    function setFeedback(message, isError = false) {
+    function setFeedback(message: string, isError = false): void {
       feedbackEl.textContent = message;
       feedbackEl.classList.remove("hidden", "text-red-400", "text-emerald-300");
       feedbackEl.classList.add(isError ? "text-red-400" : "text-emerald-300");
@@ -352,7 +375,7 @@ export function createPatternsDrawer({
         codeBox.classList.remove("hidden");
         codeBox.classList.add("flex");
       } catch (err) {
-        setFeedback(err.message, true);
+        setFeedback(getErrorMessage(err, "Failed to generate recovery code."), true);
       } finally {
         getCodeBtn.disabled = false;
       }
@@ -389,7 +412,7 @@ export function createPatternsDrawer({
         }
         setFeedback("Patterns restored.");
       } catch (err) {
-        setFeedback(err.message, true);
+        setFeedback(getErrorMessage(err, "Failed to restore session."), true);
       } finally {
         restoreBtn.disabled = false;
       }
@@ -400,7 +423,9 @@ export function createPatternsDrawer({
 
   createBackupSyncSection();
 
-  toggleButton.addEventListener("click", toggle);
+  toggleButton.addEventListener("click", () => {
+    void toggle();
+  });
   closeButton.addEventListener("click", close);
   backdrop.addEventListener("click", close);
   document.addEventListener("keydown", (event) => {

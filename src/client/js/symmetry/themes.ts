@@ -1,4 +1,26 @@
-export const EDGE_TOUCHES = {
+import type { ActiveCellState, Direction } from "./types.ts";
+
+export interface EdgeTouch {
+  readonly top: boolean;
+  readonly left: boolean;
+  readonly right: boolean;
+  readonly bottom: boolean;
+}
+
+export interface DiodeVector {
+  readonly dx: -1 | 1;
+  readonly dy: -1 | 1;
+}
+
+export interface NorseThemeSpec {
+  readonly name: string;
+  readonly hue: number;
+  readonly saturation: number;
+  readonly lightness: number;
+  readonly glowAlpha: number;
+}
+
+export const EDGE_TOUCHES: Readonly<Record<ActiveCellState, EdgeTouch>> = {
   1: { top: true, left: true, right: false, bottom: false },
   2: { top: true, right: true, left: false, bottom: false },
   3: { bottom: true, right: true, top: false, left: false },
@@ -6,21 +28,49 @@ export const EDGE_TOUCHES = {
 };
 
 // Directional diode vectors for each triangle orientation.
-export const DIODE_VECTORS = {
+export const DIODE_VECTORS: Readonly<Record<ActiveCellState, DiodeVector>> = {
   1: { dx: -1, dy: -1 },
   2: { dx: 1, dy: -1 },
   3: { dx: 1, dy: 1 },
   4: { dx: -1, dy: 1 },
 };
 
-export const OPPOSITE_DIR = {
+export const OPPOSITE_DIR: Readonly<Record<Direction, Direction>> = {
   top: "bottom",
   bottom: "top",
   left: "right",
   right: "left",
 };
 
-export const NORSE_THEMES = {
+export type NorseThemeKey =
+  | "ginnungagap1"
+  | "ginnungagap2"
+  | "ginnungagap3"
+  | "ginnungagap4"
+  | "midgardStone1"
+  | "midgardStone2"
+  | "midgardStone3"
+  | "midgardStone4"
+  | "huginn"
+  | "muninn"
+  | "skoll"
+  | "hati"
+  | "jormungandr"
+  | "jormungandrDeep"
+  | "nornsVerdandi"
+  | "valkyrieSpear"
+  | "muspelForge"
+  | "surtrEmber"
+  | "bifrost1"
+  | "bifrost2"
+  | "bifrost3"
+  | "bifrost4"
+  | "yggdrasil1"
+  | "yggdrasil2"
+  | "yggdrasil3"
+  | "yggdrasil4";
+
+export const NORSE_THEMES: Readonly<Record<NorseThemeKey, NorseThemeSpec>> = {
   // Level 0: Lone triangles surrounded by deep negative space (3-4 void sides)
   ginnungagap1: {
     name: "Ginnungagap — Frost (Deep Void)",

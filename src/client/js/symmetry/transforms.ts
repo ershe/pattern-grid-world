@@ -1,10 +1,18 @@
+import type { ActiveCellState, CellState, PointSymmetryKind, TransformCode } from "./types.ts";
+
 // Canonical cell states: 1 = TL, 2 = TR, 3 = BR, 4 = BL.
-export const CELL_STATES = [1, 2, 3, 4];
-export const MAIN_DIAG_STATES = [1, 3];
-export const ANTI_DIAG_STATES = [2, 4];
+export const CELL_STATES: readonly ActiveCellState[] = [1, 2, 3, 4] as const;
+export const MAIN_DIAG_STATES: readonly ActiveCellState[] = [1, 3] as const;
+export const ANTI_DIAG_STATES: readonly ActiveCellState[] = [2, 4] as const;
+
+export interface D4Transform {
+  readonly pos: (r: number, c: number, n: number) => readonly [number, number];
+  readonly orient: Readonly<Record<CellState, CellState>>;
+  readonly invOrient: Readonly<Record<CellState, CellState>>;
+}
 
 // Atomic transformations of the D4 lattice (Spec Section 1).
-export const TRANSFORMS = {
+export const TRANSFORMS: Readonly<Record<TransformCode, D4Transform>> = {
   RV: {
     pos: (r, c, n) => [r, n - 1 - c],
     orient: { 0: 0, 1: 2, 2: 1, 3: 4, 4: 3 },
@@ -37,8 +45,18 @@ export const TRANSFORMS = {
   },
 };
 
+export interface SymmetrySpec {
+  readonly tier: 1 | 2 | 3;
+  readonly allowOdd: boolean;
+  readonly generators: readonly TransformCode[];
+  readonly hasMainDiag: boolean;
+  readonly hasAntiDiag: boolean;
+  readonly exclusions: readonly TransformCode[];
+  readonly inDomain: (r: number, c: number, n: number) => boolean;
+}
+
 // Subgroup specifications for the 9 global point symmetries (Spec Sections 2-4).
-export const SYMMETRY_SPECS = {
+export const SYMMETRY_SPECS: Readonly<Record<PointSymmetryKind, SymmetrySpec>> = {
   "Quad-Axis Mandala": {
     tier: 1,
     allowOdd: false,
@@ -124,12 +142,12 @@ export const SYMMETRY_SPECS = {
 
 /**
  * Checks whether a square N×N grid is invariant under an atomic D4 transform.
- * @param {number[]} states
- * @param {number} n
- * @param {keyof typeof TRANSFORMS} code
- * @returns {boolean}
  */
-export function isTransformInvariant(states, n, code) {
+export function isTransformInvariant(
+  states: readonly number[],
+  n: number,
+  code: TransformCode,
+): boolean {
   const transform = TRANSFORMS[code];
   if (!transform) return false;
   if (n % 2 !== 0 && code !== "RMD" && code !== "RAD") {
@@ -138,7 +156,7 @@ export function isTransformInvariant(states, n, code) {
 
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
-      const val = states[r * n + c];
+      const val = states[r * n + c] as CellState;
       const [tr, tc] = transform.pos(r, c, n);
       if (states[tr * n + tc] !== transform.orient[val]) {
         return false;
@@ -150,11 +168,8 @@ export function isTransformInvariant(states, n, code) {
 
 /**
  * Checks whether an even-sized grid satisfies non-trivial 2×2 periodic translational symmetry.
- * @param {number[]} states
- * @param {number} n
- * @returns {boolean}
  */
-export function is2x2Periodic(states, n) {
+export function is2x2Periodic(states: readonly number[], n: number): boolean {
   if (n < 4 || n % 2 !== 0) return false;
 
   for (let r = 0; r < n; r++) {
@@ -171,20 +186,23 @@ export function is2x2Periodic(states, n) {
 
 /**
  * Propagates a single cell's state across its G_target-orbit.
- * @param {number[]} grid
- * @param {number} startR
- * @param {number} startC
- * @param {number} state
- * @param {number} n
- * @param {string[]} generators
  */
-export function propagateOrbit(grid, startR, startC, state, n, generators) {
-  const queue = [[startR, startC, state]];
-  const visited = new Set([startR * n + startC]);
+export function propagateOrbit(
+  grid: number[],
+  startR: number,
+  startC: number,
+  state: CellState,
+  n: number,
+  generators: readonly TransformCode[],
+): void {
+  const queue: Array<[number, number, CellState]> = [[startR, startC, state]];
+  const visited = new Set<number>([startR * n + startC]);
   grid[startR * n + startC] = state;
 
   while (queue.length > 0) {
-    const [r, c, s] = queue.shift();
+    const item = queue.shift();
+    if (!item) break;
+    const [r, c, s] = item;
     for (const code of generators) {
       const transform = TRANSFORMS[code];
       const [nr, nc] = transform.pos(r, c, n);

@@ -1,4 +1,31 @@
-import { formatDuration } from "./stats.js";
+import type { SymmetryRewardResult } from "../symmetry/index.ts";
+import { formatDuration } from "./stats.ts";
+
+export interface AchievementDialogOptions {
+  dialog: HTMLDialogElement;
+  rarityEl: HTMLElement;
+  headingEl: HTMLElement;
+  pointsEl: HTMLElement;
+  totalScoreEl: HTMLElement;
+  gridSizeEl: HTMLElement;
+  durationEl: HTMLElement;
+  triggersEl: HTMLElement;
+  closeButton: HTMLButtonElement;
+  onClose: () => void;
+}
+
+export interface AchievementShowPayload {
+  kind: string;
+  elapsedMs: number;
+  triggers: number;
+  reward: SymmetryRewardResult;
+  totalScore: number;
+  gridSide: number;
+}
+
+export interface AchievementDialog {
+  show: (payload: AchievementShowPayload) => void;
+}
 
 export function createAchievementDialog({
   dialog,
@@ -11,14 +38,14 @@ export function createAchievementDialog({
   triggersEl,
   closeButton,
   onClose,
-}) {
+}: AchievementDialogOptions): AchievementDialog {
   closeButton.addEventListener("click", () => {
     dialog.close();
     onClose();
   });
 
   return {
-    show({ kind, elapsedMs, triggers, reward, totalScore, gridSide }) {
+    show({ kind, elapsedMs, triggers, reward, totalScore, gridSide }: AchievementShowPayload): void {
       rarityEl.textContent = reward.tier;
       headingEl.textContent = kind;
       pointsEl.textContent = `+${reward.points.toLocaleString()} pts (${reward.basePoints} × ${reward.multiplier}×)`;

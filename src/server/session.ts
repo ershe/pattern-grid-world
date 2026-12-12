@@ -1,16 +1,20 @@
-const crypto = require("node:crypto");
+import crypto from "node:crypto";
+import type { NextFunction, Request, Response } from "express";
 
-const COOKIE_NAME = "sid";
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+export const COOKIE_NAME = "sid";
+export const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 const MIN_SECRET_LENGTH = 32;
 const RECOVERY_BYTES = 16;
 const RECOVERY_HEX_LENGTH = RECOVERY_BYTES * 2;
 
+export interface AuthenticatedRequest extends Request {
+  userId: string;
+}
+
 /**
  * Reads and validates SESSION_SECRET from environment variables.
- * @returns {string}
  */
-function getSecret() {
+export function getSecret(): string {
   const secret = process.env.SESSION_SECRET;
   if (typeof secret !== "string" || secret.length < MIN_SECRET_LENGTH) {
     throw new Error(`SESSION_SECRET must be a string of at least ${MIN_SECRET_LENGTH} characters.`);
@@ -20,20 +24,16 @@ function getSecret() {
 
 /**
  * Computes an HMAC-SHA256 signature for a userId and returns `${userId}.${sig}`.
- * @param {string} userId
- * @returns {string}
  */
-function signUserId(userId) {
+export function signUserId(userId: string): string {
   const sig = crypto.createHmac("sha256", getSecret()).update(userId).digest("base64url");
   return `${userId}.${sig}`;
 }
 
 /**
  * Verifies a signed session token and returns the userId or null.
- * @param {unknown} token
- * @returns {string | null}
  */
-function verifySignedToken(token) {
+export function verifySignedToken(token: unknown): string | null {
   if (typeof token !== "string") {
     return null;
   }
@@ -59,11 +59,9 @@ function verifySignedToken(token) {
 
 /**
  * Parses a Cookie header string into a key-value map.
- * @param {unknown} cookieHeader
- * @returns {Record<string, string>}
  */
-function parseCookies(cookieHeader) {
-  const cookies = {};
+export function parseCookies(cookieHeader: unknown): Record<string, string> {
+  const cookies: Record<string, string> = {};
   if (typeof cookieHeader !== "string" || cookieHeader.trim().length === 0) {
     return cookies;
   }
@@ -90,10 +88,8 @@ function parseCookies(cookieHeader) {
 
 /**
  * Sets the signed HttpOnly session cookie on the response.
- * @param {import("express").Response} res
- * @param {string} userId
  */
-function setSessionCookie(res, userId) {
+export function setSessionCookie(res: Response, userId: string): void {
   const token = signUserId(userId);
   const parts = [
     `${COOKIE_NAME}=${token}`,
@@ -110,19 +106,17 @@ function setSessionCookie(res, userId) {
 
 /**
  * Generates a 128-bit recovery code formatted as XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX.
- * @returns {string}
  */
-function generateRecoveryCode() {
+export function generateRecoveryCode(): string {
   const hex = crypto.randomBytes(RECOVERY_BYTES).toString("hex").toUpperCase();
-  return hex.match(/.{1,4}/g).join("-");
+  const groups = hex.match(/.{1,4}/g);
+  return groups ? groups.join("-") : hex;
 }
 
 /**
  * Normalizes and hashes a recovery code with HMAC-SHA256, or returns null if invalid.
- * @param {unknown} code
- * @returns {string | null}
  */
-function hashRecoveryCode(code) {
+export function hashRecoveryCode(code: unknown): string | null {
   if (typeof code !== "string") {
     return null;
   }
@@ -135,30 +129,14 @@ function hashRecoveryCode(code) {
 
 /**
  * Express middleware that ensures every request has a verified req.userId.
- * @param {import("express").Request & { userId?: string }} req
- * @param {import("express").Response} res
- * @param {import("express").NextFunction} next
  */
-function sessionMiddleware(req, res, next) {
+export function sessionMiddleware(req: Request, res: Response, next: NextFunction): void {
   const cookies = parseCookies(req.headers.cookie);
   let userId = verifySignedToken(cookies[COOKIE_NAME]);
   if (!userId) {
     userId = crypto.randomUUID();
     setSessionCookie(res, userId);
   }
-  req.userId = userId;
+  (req as AuthenticatedRequest).userId = userId;
   next();
 }
-
-module.exports = {
-  COOKIE_NAME,
-  COOKIE_MAX_AGE,
-  getSecret,
-  signUserId,
-  verifySignedToken,
-  parseCookies,
-  setSessionCookie,
-  generateRecoveryCode,
-  hashRecoveryCode,
-  sessionMiddleware,
-};

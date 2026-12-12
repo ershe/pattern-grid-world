@@ -1,4 +1,25 @@
-const { neon } = require("@neondatabase/serverless");
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+
+export type DbClient = Pick<NeonQueryFunction<false, false>, "query">;
+
+export interface StateRow {
+  id: number;
+  state: string;
+  date_created: string;
+  achievement: string | null;
+  duration_ms: number | null;
+  triggers: number | null;
+  points: number | null;
+}
+
+export interface CreateStateInput {
+  state: string;
+  dateCreated: string;
+  achievement?: string | null;
+  durationMs?: number | null;
+  triggers?: number | null;
+  points?: number | null;
+}
 
 const CREATE_STATE_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS statetb (
@@ -25,8 +46,8 @@ const CREATE_USER_INDEX_SQL = `
   ON statetb (user_id, id DESC)
 `;
 
-const DEFAULT_LIST_LIMIT = 100;
-const MAX_LIST_LIMIT = 200;
+export const DEFAULT_LIST_LIMIT = 100;
+export const MAX_LIST_LIMIT = 200;
 
 const SELECT_ALL_STATES_SQL =
   "SELECT id, state, date_created, achievement, duration_ms, triggers, points FROM statetb WHERE user_id = $1 ORDER BY id DESC LIMIT $2";
@@ -46,23 +67,19 @@ const OPTIONAL_COLUMNS = [
   { name: "duration_ms", definition: "INTEGER" },
   { name: "triggers", definition: "INTEGER" },
   { name: "points", definition: "INTEGER" },
-];
+] as const;
 
 /**
  * Resolves the Postgres connection string from standard Neon / Vercel env vars.
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {string | undefined}
  */
-function resolveDatabaseUrl(env = process.env) {
+export function resolveDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.DATABASE_URL || env.POSTGRES_URL || env.DATABASE_URL_UNPOOLED || env.POSTGRES_URL_NON_POOLING;
 }
 
 /**
  * Creates a Neon serverless Postgres query client.
- * @param {string} connectionString
- * @returns {Promise<import("@neondatabase/serverless").NeonQueryFunction<false, false>>}
  */
-async function openDatabase(connectionString) {
+export async function openDatabase(connectionString: string | undefined): Promise<DbClient> {
   if (typeof connectionString !== "string" || connectionString.trim().length === 0) {
     throw new Error("DATABASE_URL is required to connect to Neon Postgres.");
   }
@@ -71,10 +88,8 @@ async function openDatabase(connectionString) {
 
 /**
  * Ensures the pattern state table and optional metadata columns exist.
- * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
- * @returns {Promise<void>}
  */
-async function initSchema(db) {
+export async function initSchema(db: DbClient): Promise<void> {
   await db.query(CREATE_USERS_TABLE_SQL);
   await db.query(CREATE_STATE_TABLE_SQL);
 
@@ -88,30 +103,35 @@ async function initSchema(db) {
 
 /**
  * Lists saved pattern states, newest first, bounded by limit.
- * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
- * @param {number} [limit]
- * @returns {Promise<Array<{ id: number, state: string, date_created: string, achievement: string | null, duration_ms: number | null, triggers: number | null, points: number | null }>>}
  */
-async function listStates(db, userId, limit = DEFAULT_LIST_LIMIT) {
+export async function listStates(
+  db: DbClient,
+  userId: string,
+  limit = DEFAULT_LIST_LIMIT,
+): Promise<StateRow[]> {
   const safeLimit = Number.isInteger(limit)
     ? Math.min(MAX_LIST_LIMIT, Math.max(1, limit))
     : DEFAULT_LIST_LIMIT;
-  return db.query(SELECT_ALL_STATES_SQL, [userId, safeLimit]);
+  const rows = await db.query(SELECT_ALL_STATES_SQL, [userId, safeLimit]);
+  return rows as StateRow[];
 }
 
 /**
  * Inserts a new pattern state row.
- * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
- * @param {string} userId
- * @param {{ state: string, dateCreated: string, achievement?: string | null, durationMs?: number | null, triggers?: number | null, points?: number | null }} entry
- * @returns {Promise<{ id: number }>}
  */
-async function createState(
-  db,
-  userId,
-  { state, dateCreated, achievement = null, durationMs = null, triggers = null, points = null }
-) {
-  const rows = await db.query(INSERT_STATE_SQL, [
+export async function createState(
+  db: DbClient,
+  userId: string,
+  {
+    state,
+    dateCreated,
+    achievement = null,
+    durationMs = null,
+    triggers = null,
+    points = null,
+  }: CreateStateInput,
+): Promise<{ id: number }> {
+  const rows = (await db.query(INSERT_STATE_SQL, [
     userId,
     state,
     dateCreated,
@@ -119,49 +139,37 @@ async function createState(
     durationMs,
     triggers,
     points,
-  ]);
+  ])) as Array<{ id: number }>;
   return { id: rows[0].id };
 }
 
 /**
  * Lazily upserts a user's recovery hash, invalidating any previous code.
- * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
- * @param {string} userId
- * @param {string} recoveryHash
- * @returns {Promise<void>}
  */
-async function setRecoveryHash(db, userId, recoveryHash) {
+export async function setRecoveryHash(
+  db: DbClient,
+  userId: string,
+  recoveryHash: string,
+): Promise<void> {
   await db.query(UPSERT_RECOVERY_HASH_SQL, [userId, recoveryHash]);
 }
 
 /**
  * Finds a user_id by recovery_hash, or returns null.
- * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
- * @param {string} recoveryHash
- * @returns {Promise<string | null>}
  */
-async function findUserByRecoveryHash(db, recoveryHash) {
-  const rows = await db.query(FIND_USER_BY_RECOVERY_HASH_SQL, [recoveryHash]);
+export async function findUserByRecoveryHash(
+  db: DbClient,
+  recoveryHash: string,
+): Promise<string | null> {
+  const rows = (await db.query(FIND_USER_BY_RECOVERY_HASH_SQL, [recoveryHash])) as Array<{
+    user_id: string;
+  }>;
   return rows[0]?.user_id ?? null;
 }
 
 /**
  * No-op close helper kept for symmetry; Neon HTTP queries are stateless.
- * @returns {Promise<void>}
  */
-async function closeDatabase() {
+export async function closeDatabase(): Promise<void> {
   return Promise.resolve();
 }
-
-module.exports = {
-  DEFAULT_LIST_LIMIT,
-  MAX_LIST_LIMIT,
-  resolveDatabaseUrl,
-  openDatabase,
-  initSchema,
-  listStates,
-  createState,
-  setRecoveryHash,
-  findUserByRecoveryHash,
-  closeDatabase,
-};

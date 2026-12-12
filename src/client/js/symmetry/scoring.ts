@@ -1,5 +1,12 @@
+import type { RarityTier, SymmetryKind, SymmetryRewardResult } from "./types.ts";
+
+interface RewardSpec {
+  readonly basePoints: number;
+  readonly tier: RarityTier;
+}
+
 // Base points and rarity tiers ordered by mathematical constraint difficulty.
-export const SYMMETRY_REWARDS = {
+export const SYMMETRY_REWARDS: Readonly<Record<SymmetryKind, RewardSpec>> = {
   "Horizontal Symmetry": { basePoints: 100, tier: "Common" },
   "Vertical Symmetry": { basePoints: 100, tier: "Common" },
   "Diagonal Symmetry": { basePoints: 120, tier: "Uncommon" },
@@ -12,7 +19,7 @@ export const SYMMETRY_REWARDS = {
   "Quad-Axis Mandala": { basePoints: 400, tier: "Mythic" },
 };
 
-export const GRID_SIZE_MULTIPLIERS = {
+export const GRID_SIZE_MULTIPLIERS: Readonly<Record<number, number>> = {
   4: 1,
   6: 1.5,
   8: 2,
@@ -21,7 +28,7 @@ export const GRID_SIZE_MULTIPLIERS = {
 };
 
 // Distinct Norse victory color spectra applied across all cells when a winning symmetry is achieved.
-export const VICTORY_HUES = {
+export const VICTORY_HUES: Readonly<Record<SymmetryKind, readonly [number, number, number, number]>> = {
   "Quad-Axis Mandala": [45, 52, 58, 48],
   "Orthogonal Dual-Axis Symmetry": [20, 195, 340, 165],
   "Diagonal Dual-Axis Symmetry": [175, 225, 275, 325],
@@ -36,12 +43,9 @@ export const VICTORY_HUES = {
 
 /**
  * Computes points and rarity metadata for a completed symmetry on an N×N grid.
- * @param {string} kind
- * @param {number} cols
- * @returns {{ points: number, basePoints: number, multiplier: number, tier: string }}
  */
-export function calculateSymmetryPoints(kind, cols) {
-  const reward = SYMMETRY_REWARDS[kind];
+export function calculateSymmetryPoints(kind: string, cols: number): SymmetryRewardResult {
+  const reward = SYMMETRY_REWARDS[kind as SymmetryKind];
   if (!reward) {
     return { points: 0, basePoints: 0, multiplier: 1, tier: "Common" };
   }

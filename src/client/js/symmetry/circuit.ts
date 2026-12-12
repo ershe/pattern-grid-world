@@ -1,16 +1,40 @@
-import { DIODE_VECTORS, EDGE_TOUCHES, NORSE_THEMES, OPPOSITE_DIR } from "./themes.js";
+import { DIODE_VECTORS, EDGE_TOUCHES, NORSE_THEMES, type NorseThemeKey, type NorseThemeSpec } from "./themes.ts";
+import type { ActiveCellState, Direction, SynergyCellTheme } from "./types.ts";
+
+interface AdjacencyLink {
+  readonly neighborIdx: number;
+  readonly dir: Direction;
+  readonly neighborState: ActiveCellState;
+}
+
+interface ClusterMetadata {
+  readonly size: number;
+  readonly hasAllFour: boolean;
+  readonly isBalanced: boolean;
+  readonly totalVoid: number;
+}
+
+export interface GridCircuitResult {
+  readonly activeCount: number;
+  readonly density: number;
+  readonly rowLoads: number[];
+  readonly colLoads: number[];
+  readonly globalHueOffset: number;
+  readonly circuitMode: string;
+}
+
+function isActiveState(state: number): state is ActiveCellState {
+  return state >= 1 && state <= 4;
+}
 
 /**
  * Counts negative-space exposure around a cell: empty (0) neighbors,
  * grid borders, or neighbor edges whose open half faces this cell's open half.
- * @param {number[]} states
- * @param {number} cols
- * @param {number} idx
- * @returns {number}
  */
-export function countNegativeSpace(states, cols, idx) {
-  const current = EDGE_TOUCHES[states[idx]];
-  if (!current) return 0;
+export function countNegativeSpace(states: readonly number[], cols: number, idx: number): number {
+  const state = states[idx];
+  if (!isActiveState(state)) return 0;
+  const current = EDGE_TOUCHES[state];
 
   const total = states.length;
   const row = Math.floor(idx / cols);
@@ -18,60 +42,65 @@ export function countNegativeSpace(states, cols, idx) {
   let voidSides = 0;
 
   // Top neighbor
-  if (row === 0 || states[idx - cols] === 0) {
+  const topState = row > 0 ? states[idx - cols] : 0;
+  if (row === 0 || !isActiveState(topState)) {
     voidSides++;
-  } else if (!current.top && !EDGE_TOUCHES[states[idx - cols]].bottom) {
+  } else if (!current.top && !EDGE_TOUCHES[topState].bottom) {
     voidSides++;
   }
 
   // Right neighbor
-  if (col + 1 >= cols || states[idx + 1] === 0) {
+  const rightState = col + 1 < cols ? states[idx + 1] : 0;
+  if (col + 1 >= cols || !isActiveState(rightState)) {
     voidSides++;
-  } else if (!current.right && !EDGE_TOUCHES[states[idx + 1]].left) {
+  } else if (!current.right && !EDGE_TOUCHES[rightState].left) {
     voidSides++;
   }
 
   // Bottom neighbor
   const bottomIdx = idx + cols;
-  if (bottomIdx >= total || states[bottomIdx] === 0) {
+  const bottomState = bottomIdx < total ? states[bottomIdx] : 0;
+  if (bottomIdx >= total || !isActiveState(bottomState)) {
     voidSides++;
-  } else if (!current.bottom && !EDGE_TOUCHES[states[bottomIdx]].top) {
+  } else if (!current.bottom && !EDGE_TOUCHES[bottomState].top) {
     voidSides++;
   }
 
   // Left neighbor
-  if (col === 0 || states[idx - 1] === 0) {
+  const leftState = col > 0 ? states[idx - 1] : 0;
+  if (col === 0 || !isActiveState(leftState)) {
     voidSides++;
-  } else if (!current.left && !EDGE_TOUCHES[states[idx - 1]].right) {
+  } else if (!current.left && !EDGE_TOUCHES[leftState].right) {
     voidSides++;
   }
 
   return voidSides;
 }
 
-function buildAdjacencyGraph(states, cols) {
-  const connections = states.map(() => []);
+function buildAdjacencyGraph(states: readonly number[], cols: number): AdjacencyLink[][] {
+  const connections: AdjacencyLink[][] = states.map(() => []);
 
   for (let i = 0; i < states.length; i++) {
-    const current = EDGE_TOUCHES[states[i]];
-    if (!current) continue;
+    const state = states[i];
+    if (!isActiveState(state)) continue;
+    const current = EDGE_TOUCHES[state];
 
     const col = i % cols;
     if (col + 1 < cols) {
       const rightIdx = i + 1;
-      const right = EDGE_TOUCHES[states[rightIdx]];
-      if (current.right && right?.left) {
-        connections[i].push({ neighborIdx: rightIdx, dir: "right", neighborState: states[rightIdx] });
-        connections[rightIdx].push({ neighborIdx: i, dir: "left", neighborState: states[i] });
+      const rightState = states[rightIdx];
+      if (isActiveState(rightState) && current.right && EDGE_TOUCHES[rightState].left) {
+        connections[i].push({ neighborIdx: rightIdx, dir: "right", neighborState: rightState });
+        connections[rightIdx].push({ neighborIdx: i, dir: "left", neighborState: state });
       }
     }
 
     const bottomIdx = i + cols;
     if (bottomIdx < states.length) {
-      const bottom = EDGE_TOUCHES[states[bottomIdx]];
-      if (current.bottom && bottom?.top) {
-        connections[i].push({ neighborIdx: bottomIdx, dir: "bottom", neighborState: states[bottomIdx] });
-        connections[bottomIdx].push({ neighborIdx: i, dir: "top", neighborState: states[i] });
+      const bottomState = states[bottomIdx];
+      if (isActiveState(bottomState) && current.bottom && EDGE_TOUCHES[bottomState].top) {
+        connections[i].push({ neighborIdx: bottomIdx, dir: "bottom", neighborState: bottomState });
+        connections[bottomIdx].push({ neighborIdx: i, dir: "top", neighborState: state });
       }
     }
   }
@@ -79,17 +108,21 @@ function buildAdjacencyGraph(states, cols) {
   return connections;
 }
 
-function computeClusterMetadata(states, connections, voidCounts) {
-  const clusterMeta = new Array(states.length).fill(null);
-  const visited = new Array(states.length).fill(false);
+function computeClusterMetadata(
+  states: readonly number[],
+  connections: readonly AdjacencyLink[][],
+  voidCounts: readonly number[],
+): Array<ClusterMetadata | null> {
+  const clusterMeta = new Array<ClusterMetadata | null>(states.length).fill(null);
+  const visited = new Array<boolean>(states.length).fill(false);
 
   for (let i = 0; i < states.length; i++) {
     if (visited[i] || states[i] === 0) continue;
 
     const queue = [i];
     let head = 0;
-    const members = [];
-    const orientations = new Set();
+    const members: number[] = [];
+    const orientations = new Set<number>();
     let totalVoid = 0;
     visited[i] = true;
 
@@ -109,7 +142,7 @@ function computeClusterMetadata(states, connections, voidCounts) {
 
     const hasNorth = orientations.has(1) || orientations.has(2);
     const hasSouth = orientations.has(3) || orientations.has(4);
-    const meta = {
+    const meta: ClusterMetadata = {
       size: members.length,
       hasAllFour: orientations.size === 4,
       isBalanced: hasNorth && hasSouth,
@@ -127,13 +160,11 @@ function computeClusterMetadata(states, connections, voidCounts) {
 /**
  * Models the entire grid as an interconnected Norse electronic circuit:
  * every active triangle contributes to global charge, directional bias, and row/column buses.
- * @param {number[]} states
- * @param {number} cols
  */
-export function computeGridCircuit(states, cols) {
+export function computeGridCircuit(states: readonly number[], cols: number): GridCircuitResult {
   const rows = Math.ceil(states.length / cols);
-  const rowLoads = new Array(rows).fill(0);
-  const colLoads = new Array(cols).fill(0);
+  const rowLoads = new Array<number>(rows).fill(0);
+  const colLoads = new Array<number>(cols).fill(0);
   let activeCount = 0;
   let netDx = 0;
   let netDy = 0;
@@ -141,8 +172,8 @@ export function computeGridCircuit(states, cols) {
 
   for (let i = 0; i < states.length; i++) {
     const state = states[i];
+    if (!isActiveState(state)) continue;
     const vec = DIODE_VECTORS[state];
-    if (!vec) continue;
 
     activeCount++;
     netDx += vec.dx;
@@ -175,7 +206,11 @@ export function computeGridCircuit(states, cols) {
   };
 }
 
-function resolvePairTheme(state, link, clusterVoid) {
+function resolvePairTheme(
+  state: ActiveCellState,
+  link: AdjacencyLink,
+  clusterVoid: number,
+): NorseThemeSpec {
   const { dir, neighborState } = link;
 
   if (dir === "right" || dir === "left") {
@@ -193,13 +228,17 @@ function resolvePairTheme(state, link, clusterVoid) {
   return clusterVoid >= 5 ? NORSE_THEMES.jormungandrDeep : NORSE_THEMES.jormungandr;
 }
 
-function resolveBaseTheme(state, links, voidCount, cluster) {
-  if (!EDGE_TOUCHES[state]) return null;
+function resolveBaseTheme(
+  state: number,
+  links: readonly AdjacencyLink[],
+  voidCount: number,
+  cluster: ClusterMetadata | null,
+): NorseThemeSpec | null {
+  if (!isActiveState(state) || !cluster) return null;
 
   if (cluster.size >= 5) {
-    return cluster.hasAllFour
-      ? NORSE_THEMES[`yggdrasil${state}`]
-      : NORSE_THEMES[`bifrost${state}`];
+    const key = (cluster.hasAllFour ? `yggdrasil${state}` : `bifrost${state}`) as NorseThemeKey;
+    return NORSE_THEMES[key];
   }
 
   if (cluster.size >= 3) {
@@ -213,12 +252,16 @@ function resolveBaseTheme(state, links, voidCount, cluster) {
     return resolvePairTheme(state, links[0], cluster.totalVoid);
   }
 
-  return voidCount >= 3
-    ? NORSE_THEMES[`ginnungagap${state}`]
-    : NORSE_THEMES[`midgardStone${state}`];
+  const key = (voidCount >= 3 ? `ginnungagap${state}` : `midgardStone${state}`) as NorseThemeKey;
+  return NORSE_THEMES[key];
 }
 
-function modulateWithCircuit(baseTheme, idx, cols, circuit) {
+function modulateWithCircuit(
+  baseTheme: NorseThemeSpec,
+  idx: number,
+  cols: number,
+  circuit: GridCircuitResult,
+): SynergyCellTheme {
   const row = Math.floor(idx / cols);
   const col = idx % cols;
   const busPeers = Math.max(0, circuit.rowLoads[row] - 1) + Math.max(0, circuit.colLoads[col] - 1);
@@ -239,11 +282,11 @@ function modulateWithCircuit(baseTheme, idx, cols, circuit) {
 /**
  * Evaluates Norse mythology colors for every cell, combining negative space,
  * local bonds, cluster harmony, and global circuit bus resonance.
- * @param {number[]} states
- * @param {number} cols
- * @returns {Array<{ name: string, color: string, glow: string } | null>}
  */
-export function evaluateGridSynergy(states, cols) {
+export function evaluateGridSynergy(
+  states: readonly number[],
+  cols: number,
+): Array<SynergyCellTheme | null> {
   const voidCounts = states.map((_, idx) => countNegativeSpace(states, cols, idx));
   const connections = buildAdjacencyGraph(states, cols);
   const clusterMeta = computeClusterMetadata(states, connections, voidCounts);
