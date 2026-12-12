@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAchievementDialog } from "../src/client/js/app/achievement-dialog.ts";
+import {
+  easeOutCubic,
+  interpolateRgba,
+  parseCssColor,
+  rgbaEquals,
+  rgbaToCss,
+} from "../src/client/js/app/color-tween.ts";
 import { createGridController } from "../src/client/js/app/grid.ts";
 import { createMobileNavController } from "../src/client/js/app/mobile-nav.ts";
 import { createStatsController } from "../src/client/js/app/stats.ts";
+import { createStatusToast } from "../src/client/js/app/status-toast.ts";
 
 describe("createStatsController (jsdom)", () => {
   beforeEach(() => {
@@ -153,6 +161,45 @@ describe("createGridController (jsdom)", () => {
     expect(stats.getTriggerCount()).toBe(0);
     expect(liveStatsElement.classList.contains("hidden")).toBe(true);
   });
+
+  it("does not trigger win state when completing an already-achieved grid sequence", () => {
+    const stats = createStatsController({
+      liveStatsElement: document.getElementById("live-stats")!,
+      liveClockElement: document.getElementById("live-clock")!,
+      liveTriggersElement: document.getElementById("live-triggers")!,
+      totalScoreElement: document.getElementById("total-score")!,
+      initialScore: 0,
+    });
+
+    const onStatus = vi.fn();
+    const onCohesionAchieved = vi.fn();
+    const pinwheelState = "1 1 1 2 4 1 2 2 4 4 3 2 4 3 3 3";
+
+    const grid = createGridController({
+      gridElement: document.getElementById("triangle-grid")!,
+      gridSizeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>(".grid-size-btn")),
+      toggleEraseButton: document.getElementById("toggle-erase-mode") as HTMLButtonElement,
+      stats,
+      onStatus,
+      onCohesionAchieved,
+      isAlreadyAchieved: (state) => state === pinwheelState,
+    });
+
+    grid.buildGrid(4);
+    // Load one cell away from pinwheelState (cell 0 is 0 instead of 1)
+    const almostPinwheel = "0 1 1 2 4 1 2 2 4 4 3 2 4 3 3 3";
+    grid.applyPatternString(almostPinwheel);
+    expect(grid.isReadOnly()).toBe(false);
+
+    // Click cell 0 to complete the exact same pinwheelState sequence
+    grid.getCells()[0].click();
+
+    expect(grid.serializeState()).toBe(pinwheelState);
+    expect(onCohesionAchieved).not.toHaveBeenCalled();
+    expect(onStatus).toHaveBeenCalledWith(
+      "Pattern sequence already achieved — try a different variation.",
+    );
+  });
 });
 
 describe("createAchievementDialog (jsdom)", () => {
@@ -258,5 +305,68 @@ describe("createMobileNavController (jsdom)", () => {
       toggleIcon,
     });
     expect(restoredController.isMinimized()).toBe(true);
+  });
+});
+
+describe("color-tween helpers", () => {
+  it("parses hex, hsl, and hsla colors and interpolates smoothly", () => {
+    expect(parseCssColor("#94a3b8")).toEqual({ r: 148, g: 163, b: 184, a: 1 });
+    expect(parseCssColor("hsl(0, 100%, 50%)")).toEqual({ r: 255, g: 0, b: 0, a: 1 });
+    expect(parseCssColor("hsla(240, 100%, 50%, 0.5)")).toEqual({ r: 0, g: 0, b: 255, a: 0.5 });
+
+    const mid = interpolateRgba(
+      { r: 0, g: 0, b: 0, a: 0 },
+      { r: 200, g: 100, b: 50, a: 1 },
+      0.5,
+    );
+    expect(mid).toEqual({ r: 100, g: 50, b: 25, a: 0.5 });
+    expect(rgbaToCss(mid)).toBe("rgba(100, 50, 25, 0.5)");
+    expect(rgbaEquals(mid, { r: 100, g: 50, b: 25, a: 0.5 })).toBe(true);
+    expect(easeOutCubic(0)).toBe(0);
+    expect(easeOutCubic(1)).toBe(1);
+    expect(easeOutCubic(0.5)).toBeGreaterThan(0.5);
+  });
+});
+
+describe("createStatusToast (jsdom)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows status and error alerts and auto-dismisses after timeout", () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `
+      <div id="status-toast" class="hidden" role="status">
+        <p id="status-message"></p>
+      </div>
+    `;
+
+    const toastElement = document.getElementById("status-toast")!;
+    const messageElement = document.getElementById("status-message")!;
+    const toast = createStatusToast({
+      toastElement,
+      messageElement,
+      defaultDurationMs: 2000,
+      errorDurationMs: 4000,
+    });
+
+    toast.show("Pattern saved.");
+    expect(toastElement.classList.contains("hidden")).toBe(false);
+    expect(toastElement.getAttribute("role")).toBe("status");
+    expect(messageElement.textContent).toBe("Pattern saved.");
+
+    vi.advanceTimersByTime(1999);
+    expect(toastElement.classList.contains("hidden")).toBe(false);
+
+    vi.advanceTimersByTime(1);
+    expect(toastElement.classList.contains("hidden")).toBe(true);
+
+    toast.show("Failed to save pattern.", true);
+    expect(toastElement.classList.contains("hidden")).toBe(false);
+    expect(toastElement.getAttribute("role")).toBe("alert");
+    expect(toastElement.classList.contains("text-red-200")).toBe(true);
+
+    vi.advanceTimersByTime(4000);
+    expect(toastElement.classList.contains("hidden")).toBe(true);
   });
 });

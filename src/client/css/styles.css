@@ -34,12 +34,10 @@ body {
   grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
   grid-template-rows: repeat(var(--grid-cols), minmax(0, 1fr));
   contain: layout style;
-  background: rgba(255, 255, 255, 0.012);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.02);
   border-radius: 10px;
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.85),
-    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
   overflow: hidden;
   touch-action: none;
   user-select: none;
@@ -116,7 +114,7 @@ body {
   padding: 0;
   border: none;
   background-color: transparent;
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.008);
   contain: layout style;
   cursor: pointer;
   touch-action: manipulation;
@@ -125,7 +123,7 @@ body {
 
 @media (hover: hover) {
   .triangle-grid:not(.read-only):not(.erase-mode) .triangle:hover {
-    background-color: rgba(255, 255, 255, 0.025);
+    background-color: rgba(255, 255, 255, 0.015);
   }
 
   .triangle-grid.erase-mode:not(.read-only) .triangle:not([data-state="0"]):hover {

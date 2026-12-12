@@ -4,6 +4,7 @@ import {
   DEFAULT_LIST_LIMIT,
   createState,
   findUserByRecoveryHash,
+  hasAchievedState,
   listStates,
   setRecoveryHash,
   type DbClient,
@@ -163,6 +164,10 @@ export function createStatesRouter({ db, getNow = () => new Date() }: RouterDeps
       if (cohesion.achieved && cohesion.kind) {
         if (achievement && achievement !== cohesion.kind) {
           res.status(400).json({ error: "Achievement does not match detected pattern symmetry." });
+          return;
+        }
+        if (await hasAchievedState(db, (req as AuthenticatedRequest).userId, state)) {
+          res.status(409).json({ error: "This pattern sequence has already been achieved." });
           return;
         }
         verifiedAchievement = cohesion.kind;

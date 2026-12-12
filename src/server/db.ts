@@ -51,6 +51,8 @@ export const MAX_LIST_LIMIT = 200;
 
 const SELECT_ALL_STATES_SQL =
   "SELECT id, state, date_created, achievement, duration_ms, triggers, points FROM statetb WHERE user_id = $1 ORDER BY id DESC LIMIT $2";
+const SELECT_ACHIEVED_STATE_SQL =
+  "SELECT 1 FROM statetb WHERE user_id = $1 AND state = $2 AND achievement IS NOT NULL LIMIT 1";
 const INSERT_STATE_SQL =
   "INSERT INTO statetb (user_id, state, date_created, achievement, duration_ms, triggers, points) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id";
 const UPSERT_RECOVERY_HASH_SQL = `
@@ -114,6 +116,18 @@ export async function listStates(
     : DEFAULT_LIST_LIMIT;
   const rows = await db.query(SELECT_ALL_STATES_SQL, [userId, safeLimit]);
   return rows as StateRow[];
+}
+
+/**
+ * Returns true when the user has already archived an achievement for this exact state sequence.
+ */
+export async function hasAchievedState(
+  db: DbClient,
+  userId: string,
+  state: string,
+): Promise<boolean> {
+  const rows = await db.query(SELECT_ACHIEVED_STATE_SQL, [userId, state]);
+  return rows.length > 0;
 }
 
 /**

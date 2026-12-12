@@ -50,24 +50,24 @@
       <div class="absolute -bottom-32 left-1/2 -translate-x-1/2 h-72 w-[36rem] rounded-full bg-indigo-500/[0.04] blur-3xl"></div>
     </div>
 
-    <header class="relative z-10 shrink-0 border-b border-white/[0.06] bg-[#04060b]/90 backdrop-blur-md px-3 py-2.5 sm:px-6 sm:py-3.5">
-      <div class="mx-auto flex max-w-6xl flex-col gap-2.5">
-        <!-- Top row: Brand, Live Stats, Status -->
-        <div class="flex items-center justify-between gap-2 min-h-[2rem]">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400/10 to-indigo-500/10 border border-white/[0.08] shadow-inner" aria-hidden="true">
-              <svg class="h-4 w-4 text-sky-300/85" viewBox="0 0 16 16" fill="currentColor">
+    <header class="relative z-10 shrink-0 border-b border-white/[0.06] bg-[#04060b]/90 backdrop-blur-md px-3 py-2 sm:px-6 sm:py-3.5">
+      <div class="mx-auto flex max-w-6xl flex-col gap-2 sm:gap-2.5">
+        <!-- Top row: Brand, Live Stats, Score, Mobile Nav Toggle -->
+        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-h-[2rem]">
+          <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+            <span class="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400/10 to-indigo-500/10 border border-white/[0.08] shadow-inner" aria-hidden="true">
+              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 text-sky-300/85" viewBox="0 0 16 16" fill="currentColor">
                 <polygon points="1,1 15,1 1,15" />
                 <polygon points="15,15 15,5 5,15" class="opacity-45" />
               </svg>
             </span>
-            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white/90 truncate">Pattern Grid World</h1>
+            <h1 class="text-base sm:text-2xl font-bold tracking-tight text-white/90 truncate">Pattern Grid World</h1>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 max-w-full">
             <div
               id="live-stats"
-              class="hidden flex flex-row items-center gap-2 px-2.5 py-1 rounded-full bg-sky-500/[0.06] border border-sky-400/15 text-xs sm:text-sm font-medium tabular-nums text-sky-100/85">
+              class="hidden flex flex-row items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-sky-500/[0.06] border border-sky-400/15 text-[11px] sm:text-sm font-medium tabular-nums text-sky-100/85">
               <span class="h-1.5 w-1.5 rounded-full bg-sky-400/85 animate-pulse" aria-hidden="true"></span>
               <span id="live-clock" aria-label="Elapsed time">0.0s</span>
               <span class="text-white/20" aria-hidden="true">·</span>
@@ -76,9 +76,9 @@
 
             <div
               id="total-score-pill"
-              class="flex flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/[0.06] border border-amber-400/15 text-xs sm:text-sm font-semibold tabular-nums text-amber-200/85"
+              class="flex flex-row items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-amber-500/[0.06] border border-amber-400/15 text-[11px] sm:text-sm font-semibold tabular-nums text-amber-200/85"
               title="Total symmetry points">
-              <svg class="h-3.5 w-3.5 text-amber-300/85 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <svg class="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-300/85 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                 <path d="M10 1.5l2.47 5.01 5.53.8-4 3.9.94 5.51L10 14.12l-4.94 2.6.94-5.51-4-3.9 5.53-.8L10 1.5z" />
               </svg>
               <span id="total-score" aria-label="Total score">0 pts</span>
@@ -91,7 +91,7 @@
               aria-controls="header-nav"
               aria-label="Minimize navigation"
               title="Minimize controls"
-              class="sm:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.04] hover:bg-white/[0.1] active:bg-white/[0.14] border border-white/[0.08] text-white/65 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+              class="sm:hidden inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.04] hover:bg-white/[0.1] active:bg-white/[0.14] border border-white/[0.08] text-white/65 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
               <svg id="toggle-header-nav-icon" class="h-4 w-4 transition-transform duration-150" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l5-5 5 5" />
               </svg>
@@ -101,12 +101,12 @@
 
         <!-- Controls row: Actions + Grid Size -->
         <nav id="header-nav" class="flex sm:flex flex-wrap items-center justify-between gap-2" aria-label="Pattern controls">
-          <div class="flex items-center gap-1.5 sm:gap-2">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-full">
             <button
               id="save-pattern"
               type="button"
-              class="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 text-sm font-medium bg-white/[0.08] text-white/90 hover:bg-white/[0.14] active:bg-white/[0.18] rounded-lg border border-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
-              <svg class="h-4 w-4 shrink-0 text-sky-300/85" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              class="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs sm:text-sm font-medium bg-white/[0.08] text-white/90 hover:bg-white/[0.14] active:bg-white/[0.18] rounded-lg border border-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-sky-300/85" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 3.5h9.5L16.5 6.5V16a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11.5a1 1 0 0 1 1-1Z" />
                 <path stroke-linecap="round" stroke-linejoin="round" d="M7 3.5v4h5v-4M6.5 17v-5.5h7V17" />
               </svg>
@@ -118,8 +118,8 @@
               type="button"
               aria-expanded="false"
               aria-controls="patterns-drawer"
-              class="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
-              <svg class="h-4 w-4 shrink-0 text-white/65" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              class="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs sm:text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-white/65" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 5.5h13M3.5 10h13M3.5 14.5h9" />
               </svg>
               <span>Patterns</span>
@@ -130,18 +130,19 @@
               type="button"
               aria-pressed="false"
               title="Toggle Erase Mode"
-              class="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
-              <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              class="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-[40px] px-2 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="m12.5 4.5 3 3-7.5 7.5H5v-3l7.5-7.5ZM4 17h12" />
               </svg>
-              <span class="hidden xs:inline sm:inline">Erase</span>
+              <span>Erase</span>
             </button>
 
             <button
               id="clear-pattern"
               type="button"
-              class="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 text-sm font-medium text-white/70 hover:text-white bg-white/[0.03] hover:bg-red-500/15 hover:border-red-400/30 active:bg-red-500/25 border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
-              <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              aria-label="Clear grid"
+              class="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-[40px] px-2 sm:px-3.5 py-1 sm:py-1.5 text-xs sm:text-sm font-medium text-white/70 hover:text-white bg-white/[0.03] hover:bg-red-500/15 hover:border-red-400/30 active:bg-red-500/25 border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors">
+              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M5 5l10 10M15 5 5 15" />
               </svg>
               <span class="hidden sm:inline">Clear</span>
@@ -153,19 +154,13 @@
             role="group"
             aria-label="Grid size"
             class="flex items-center gap-1 p-1 rounded-lg bg-white/[0.025] border border-white/[0.06] overflow-x-auto max-w-full">
-            <button type="button" data-grid-side="4" aria-pressed="false" class="grid-size-btn min-h-[30px] px-2.5 py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">4×4</button>
-            <button type="button" data-grid-side="6" aria-pressed="false" class="grid-size-btn min-h-[30px] px-2.5 py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">6×6</button>
-            <button type="button" data-grid-side="8" aria-pressed="true" class="grid-size-btn min-h-[30px] px-2.5 py-1 text-xs sm:text-sm font-medium text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0 bg-white/[0.12] shadow-sm">8×8</button>
-            <button type="button" data-grid-side="12" aria-pressed="false" class="grid-size-btn min-h-[30px] px-2.5 py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">12×12</button>
-            <button type="button" data-grid-side="16" aria-pressed="false" class="grid-size-btn min-h-[30px] px-2.5 py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">16×16</button>
+            <button type="button" data-grid-side="4" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">4×4</button>
+            <button type="button" data-grid-side="6" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">6×6</button>
+            <button type="button" data-grid-side="8" aria-pressed="true" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0 bg-white/[0.12] shadow-sm">8×8</button>
+            <button type="button" data-grid-side="12" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">12×12</button>
+            <button type="button" data-grid-side="16" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">16×16</button>
           </div>
         </nav>
-
-        <!-- Compact Status Bar -->
-        <div class="flex items-center justify-between gap-2 text-xs text-white/45 min-h-[1.125rem]">
-          <p id="status-message" class="truncate text-white/55" role="status" aria-live="polite">Tap a cell corner to place · Tap again to rotate</p>
-          <p class="hidden md:block shrink-0 text-white/30">Right-click cell to clear · Arrow keys to navigate</p>
-        </div>
       </div>
     </header>
 
@@ -247,6 +242,15 @@
         </button>
       </div>
     </dialog>
+
+    <!-- Auto-dismissing Status Alert Toast -->
+    <div
+      id="status-toast"
+      role="status"
+      aria-live="polite"
+      class="hidden pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1.5rem)] px-3.5 py-2 rounded-xl border border-white/[0.08] bg-[#080c16]/95 text-white/85 text-xs sm:text-sm text-center shadow-2xl backdrop-blur-md transition-opacity duration-200">
+      <p id="status-message" class="break-words"></p>
+    </div>
 
     <script type="module" src="/js/app/main.ts"></script>
   </body>

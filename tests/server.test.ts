@@ -48,6 +48,14 @@ function createInMemoryNeonDb(): DbClient {
           .sort((a, b) => b.id - a.id)
           .slice(0, limit);
       }
+      if (trimmed.startsWith("SELECT 1 FROM statetb")) {
+        const [userId, state] = params as [string, string];
+        return rows.some(
+          (row) => row.user_id === userId && row.state === state && row.achievement !== null,
+        )
+          ? [{ "?column?": 1 }]
+          : [];
+      }
       if (trimmed.startsWith("INSERT INTO statetb")) {
         const [userId, state, dateCreated, achievement, durationMs, triggers, points] = params as [
           string,
@@ -400,5 +408,32 @@ describe("API user isolation and recovery flow", () => {
       body: JSON.stringify({ recoveryCode: "F".repeat(32) }),
     });
     expect(rateLimitedRes.status).toBe(429);
+  });
+
+  it("rejects duplicate win states with the exact same grid sequence", async () => {
+    const firstRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE,
+        achievement: "4-Fold Pinwheel Symmetry",
+        points: 350,
+      }),
+    });
+    expect(firstRes.status).toBe(201);
+    const cookie = (firstRes.headers.get("set-cookie") ?? "").split(";")[0];
+
+    const duplicateRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE,
+        achievement: "4-Fold Pinwheel Symmetry",
+        points: 350,
+      }),
+    });
+    expect(duplicateRes.status).toBe(409);
+    const body = (await duplicateRes.json()) as { error: string };
+    expect(body.error).toMatch(/already been achieved/i);
   });
 });

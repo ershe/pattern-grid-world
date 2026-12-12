@@ -7,6 +7,7 @@ import { createGridController, type GridController } from "./grid.ts";
 import { createMobileNavController } from "./mobile-nav.ts";
 import { createPatternsDrawer, type PatternsDrawer } from "./patterns-drawer.ts";
 import { createStatsController, formatDuration } from "./stats.ts";
+import { createStatusToast } from "./status-toast.ts";
 import { getEntryPoints, getSavedGridSide, getSavedTotalScore, persistTotalScore } from "./storage.ts";
 
 function requireElement<T extends HTMLElement>(id: string): T {
@@ -17,16 +18,18 @@ function requireElement<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
-const statusElement = requireElement<HTMLElement>("status-message");
 const saveButton = requireElement<HTMLButtonElement>("save-pattern");
 const toggleEraseButton = requireElement<HTMLButtonElement>("toggle-erase-mode");
 const clearButton = requireElement<HTMLButtonElement>("clear-pattern");
 const liveStatsElement = requireElement<HTMLElement>("live-stats");
 
+const statusToast = createStatusToast({
+  toastElement: requireElement<HTMLElement>("status-toast"),
+  messageElement: requireElement<HTMLElement>("status-message"),
+});
+
 function setStatus(message: string, isError = false): void {
-  statusElement.textContent = message;
-  statusElement.classList.toggle("text-red-400", isError);
-  statusElement.classList.toggle("text-white/55", !isError);
+  statusToast.show(message, isError);
 }
 
 createMobileNavController({
@@ -45,6 +48,7 @@ const stats = createStatsController({
 
 let grid: GridController;
 let drawer: PatternsDrawer;
+const achievedStates = new Set<string>();
 
 const achievementDialog = createAchievementDialog({
   dialog: requireElement<HTMLDialogElement>("achievement-dialog"),
@@ -108,6 +112,7 @@ drawer = createPatternsDrawer({
     setStatus(`Loaded ${label}.`);
   },
   onRestored: async () => {
+    achievedStates.clear();
     persistTotalScore(0);
     await syncTotalScoreFromArchive();
     setStatus("Patterns restored from recovery code.");
@@ -121,6 +126,7 @@ grid = createGridController({
   toggleEraseButton,
   stats,
   onStatus: setStatus,
+  isAlreadyAchieved: (state) => achievedStates.has(state),
   onCohesionAchieved: (kind) => {
     const gridSide = grid.getCurrentSide();
     const elapsedMs = stats.getElapsedMs();
@@ -142,6 +148,7 @@ grid = createGridController({
 
     if (!started) return;
 
+    achievedStates.add(grid.serializeState());
     stats.setTotalScore(stats.getTotalScore() + reward.points);
     stats.updateLiveStats(elapsedMs);
     stats.stopClock(false);
@@ -162,6 +169,11 @@ grid = createGridController({
 async function syncTotalScoreFromArchive(): Promise<void> {
   try {
     const states = await fetchSavedPatterns();
+    states.forEach((entry) => {
+      if (entry.achievement && typeof entry.state === "string") {
+        achievedStates.add(entry.state.trim());
+      }
+    });
     const archiveTotal = states.reduce((sum, entry) => sum + getEntryPoints(entry), 0);
     stats.setTotalScore(Math.max(stats.getTotalScore(), archiveTotal));
   } catch {

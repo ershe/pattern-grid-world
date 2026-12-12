@@ -5,6 +5,14 @@ import {
   type SynergyCellTheme,
 } from "../symmetry/index.ts";
 import {
+  easeOutCubic,
+  interpolateRgba,
+  parseCssColor,
+  rgbaEquals,
+  rgbaToCss,
+  type RgbaColor,
+} from "./color-tween.ts";
+import {
   ALLOWED_GRID_SIDES,
   CLICK_SUPPRESS_WINDOW_MS,
   DEFAULT_GRID_SIDE,
@@ -16,9 +24,28 @@ import type { StatsController } from "./stats.ts";
 import { persistGridSide } from "./storage.ts";
 
 const DEFAULT_TRIANGLE_COLOR = "#94a3b8";
+const DEFAULT_RGBA = parseCssColor(DEFAULT_TRIANGLE_COLOR);
+const TRANSPARENT_RGBA: RgbaColor = { r: 0, g: 0, b: 0, a: 0 };
+const COLOR_TRANSITION_MS = 220;
 const GLOW_SCALE = 0.5;
 const GLOW_BLUR_PX = 5;
 const PREVIEW_FILL = "rgba(255, 255, 255, 0.45)";
+
+interface CellColorTransition {
+  fromColor: RgbaColor;
+  toColor: RgbaColor;
+  fromGlow: RgbaColor;
+  toGlow: RgbaColor;
+  startMs: number;
+  endMs: number;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 export interface GridControllerOptions {
   gridElement: HTMLElement;
@@ -27,6 +54,7 @@ export interface GridControllerOptions {
   stats: StatsController;
   onStatus: (message: string, isError?: boolean) => void;
   onCohesionAchieved: (kind: SymmetryKind) => void;
+  isAlreadyAchieved?: (state: string) => boolean;
 }
 
 export interface ApplyPatternOptions {
@@ -155,6 +183,7 @@ export function createGridController({
   stats,
   onStatus,
   onCohesionAchieved,
+  isAlreadyAchieved,
 }: GridControllerOptions): GridController {
   let currentGridSide = DEFAULT_GRID_SIDE;
   let cohesionResetTimerId: ReturnType<typeof setTimeout> | null = null;
@@ -169,6 +198,9 @@ export function createGridController({
   let cellElements: HTMLButtonElement[] = [];
   let cellStates: number[] = [];
   let currentThemes: Array<SynergyCellTheme | null> = [];
+  let displayedColors: Array<RgbaColor | null> = [];
+  let displayedGlows: Array<RgbaColor | null> = [];
+  let colorTransitions: Array<CellColorTransition | null> = [];
   let cachedGridRect: DOMRect | null = null;
   let lastPreviewIdx = -1;
   let lastPreviewState = 0;
@@ -206,10 +238,30 @@ export function createGridController({
 
     const side = currentGridSide;
     const cellSize = cssWidth / side;
+    const now = performance.now();
+    let hasActiveTransition = false;
+
+    for (let i = 0; i < cellStates.length; i++) {
+      const transition = colorTransitions[i];
+      if (!transition) continue;
+      const duration = transition.endMs - transition.startMs;
+      const progress = duration > 0 ? (now - transition.startMs) / duration : 1;
+      if (progress >= 1) {
+        displayedColors[i] = transition.toColor;
+        displayedGlows[i] = transition.toGlow;
+        colorTransitions[i] = null;
+      } else {
+        const eased = easeOutCubic(progress);
+        displayedColors[i] = interpolateRgba(transition.fromColor, transition.toColor, eased);
+        displayedGlows[i] = interpolateRgba(transition.fromGlow, transition.toGlow, eased);
+        hasActiveTransition = true;
+      }
+    }
 
     let hasSynergy = false;
     for (let i = 0; i < cellStates.length; i++) {
-      if (cellStates[i] > 0 && currentThemes[i]) {
+      const glow = displayedGlows[i];
+      if (cellStates[i] > 0 && glow && glow.a > 0) {
         hasSynergy = true;
         break;
       }
@@ -229,12 +281,12 @@ export function createGridController({
 
       for (let i = 0; i < cellStates.length; i++) {
         const state = cellStates[i];
-        const theme = currentThemes[i];
-        if (state <= 0 || !theme) continue;
+        const glow = displayedGlows[i];
+        if (state <= 0 || !glow || glow.a <= 0) continue;
 
         const col = i % side;
         const row = Math.floor(i / side);
-        glowCtx.fillStyle = theme.glow;
+        glowCtx.fillStyle = rgbaToCss(glow);
         drawTrianglePath(glowCtx, state, col * cellSize, row * cellSize, cellSize);
         glowCtx.fill();
       }
@@ -254,7 +306,8 @@ export function createGridController({
 
       const col = i % side;
       const row = Math.floor(i / side);
-      ctx.fillStyle = currentThemes[i]?.color || DEFAULT_TRIANGLE_COLOR;
+      const color = displayedColors[i];
+      ctx.fillStyle = color ? rgbaToCss(color) : DEFAULT_TRIANGLE_COLOR;
       drawTrianglePath(ctx, state, col * cellSize, row * cellSize, cellSize);
       ctx.fill();
     }
@@ -271,6 +324,10 @@ export function createGridController({
       const row = Math.floor(lastPreviewIdx / side);
       ctx.fillStyle = PREVIEW_FILL;
       drawPreviewBracket(ctx, lastPreviewState, col * cellSize, row * cellSize, cellSize);
+    }
+
+    if (hasActiveTransition) {
+      scheduleRender();
     }
   }
 
@@ -422,8 +479,51 @@ export function createGridController({
     cell.setAttribute("aria-label", `Triangle cell ${idx + 1}, state ${normalized}`);
   }
 
-  function updateSynergy(checkCohesion = true): void {
+  function syncColorTransitions(animate: boolean): void {
+    const shouldAnimate = animate && !prefersReducedMotion();
+    const now = performance.now();
+
+    for (let i = 0; i < cellStates.length; i++) {
+      if (cellStates[i] <= 0) {
+        displayedColors[i] = null;
+        displayedGlows[i] = null;
+        colorTransitions[i] = null;
+        continue;
+      }
+
+      const theme = currentThemes[i];
+      const targetColor = theme ? parseCssColor(theme.color) : DEFAULT_RGBA;
+      const targetGlow = theme ? parseCssColor(theme.glow) : TRANSPARENT_RGBA;
+      const currentColor = displayedColors[i];
+      const currentGlow = displayedGlows[i];
+
+      if (!shouldAnimate || !currentColor || !currentGlow) {
+        displayedColors[i] = targetColor;
+        displayedGlows[i] = targetGlow;
+        colorTransitions[i] = null;
+        continue;
+      }
+
+      const active = colorTransitions[i];
+      const prevTargetColor = active ? active.toColor : currentColor;
+      const prevTargetGlow = active ? active.toGlow : currentGlow;
+
+      if (!rgbaEquals(prevTargetColor, targetColor) || !rgbaEquals(prevTargetGlow, targetGlow)) {
+        colorTransitions[i] = {
+          fromColor: currentColor,
+          toColor: targetColor,
+          fromGlow: currentGlow,
+          toGlow: targetGlow,
+          startMs: now,
+          endMs: now + COLOR_TRANSITION_MS,
+        };
+      }
+    }
+  }
+
+  function updateSynergy(checkCohesion = true, animate = true): void {
     currentThemes = evaluateGridSynergy(cellStates, currentGridSide);
+    syncColorTransitions(animate);
     if (lastHoveredTitleIdx !== -1) {
       updateHoveredTitle(lastHoveredTitleIdx);
     }
@@ -432,6 +532,10 @@ export function createGridController({
     if (checkCohesion && !isResetting) {
       const cohesion = detectGridCohesion(cellStates, currentGridSide);
       if (cohesion.achieved && cohesion.kind) {
+        if (isAlreadyAchieved?.(serializeState())) {
+          onStatus("Pattern sequence already achieved — try a different variation.");
+          return;
+        }
         onCohesionAchieved(cohesion.kind);
       }
     }
@@ -525,7 +629,7 @@ export function createGridController({
       gridElement.classList.remove("cohesion-pulse");
       cohesionResetTimerId = null;
       isResetting = false;
-      updateSynergy(false);
+      updateSynergy(false, false);
       onComplete();
     }, delayMs);
 
@@ -551,6 +655,9 @@ export function createGridController({
     cellElements = new Array<HTMLButtonElement>(totalCells);
     cellStates = new Array<number>(totalCells).fill(-1);
     currentThemes = new Array<SynergyCellTheme | null>(totalCells).fill(null);
+    displayedColors = new Array<RgbaColor | null>(totalCells).fill(null);
+    displayedGlows = new Array<RgbaColor | null>(totalCells).fill(null);
+    colorTransitions = new Array<CellColorTransition | null>(totalCells).fill(null);
 
     const fragment = document.createDocumentFragment();
 
@@ -569,7 +676,7 @@ export function createGridController({
 
     gridElement.appendChild(canvas);
     gridElement.appendChild(fragment);
-    updateSynergy();
+    updateSynergy(true, false);
   }
 
   function serializeState(): string {
@@ -619,7 +726,7 @@ export function createGridController({
       }
     }
 
-    updateSynergy(false);
+    updateSynergy(false, false);
   }
 
   function focusTopLeftCell(): void {
@@ -647,7 +754,7 @@ export function createGridController({
     for (let i = 0; i < cellElements.length; i++) {
       applyCellStateByIndex(i, 0);
     }
-    updateSynergy(false);
+    updateSynergy(false, false);
     onStatus("Grid cleared.");
     focusTopLeftCell();
   }
