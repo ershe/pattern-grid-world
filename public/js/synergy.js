@@ -511,6 +511,12 @@
       return { achieved: false, kind: null };
     }
 
+    // Require at least two distinct orientations so filling every cell uniformly
+    // (e.g. all 1s) does not falsely trigger Diagonal/Anti-Diagonal Symmetry.
+    if (new Set(states).size <= 1) {
+      return { achieved: false, kind: null };
+    }
+
     const rows = Math.ceil(states.length / cols);
     let isHorizontalMirror = true;
     let isVerticalMirror = true;

@@ -87,6 +87,17 @@ describe("detectGridCohesion", () => {
     assert.deepEqual(detectGridCohesion(partial, 4), { achieved: false, kind: null });
   });
 
+  it("does not trigger a win state for uniform grids of a single orientation", () => {
+    assert.deepEqual(detectGridCohesion(new Array(16).fill(1), 4), {
+      achieved: false,
+      kind: null,
+    });
+    assert.deepEqual(detectGridCohesion(new Array(16).fill(2), 4), {
+      achieved: false,
+      kind: null,
+    });
+  });
+
   it("detects Quad-Axis Mandala when both horizontal and vertical mirror hold", () => {
     // 4x4 full grid:
     // [1, 1, 2, 2]

@@ -1,3 +1,14 @@
+/* Use dynamic viewport height on mobile browsers so address bars don't clip the grid */
+html,
+body {
+  touch-action: manipulation;
+}
+
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
 /* Hide scrollbar while preserving scroll behavior */
 body::-webkit-scrollbar {
   display: none;
@@ -19,6 +30,17 @@ body {
   height: min(100cqw, 100cqh);
   grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
   grid-template-rows: repeat(var(--grid-cols), minmax(0, 1fr));
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 @keyframes ragnarok-pulse {
@@ -64,13 +86,18 @@ body {
   cursor: default;
 }
 
-.triangle-grid.read-only .triangle-preview {
+.triangle-grid.read-only .triangle-preview,
+.triangle-grid.erase-mode .triangle-preview {
   display: none;
 }
 
+.triangle-grid.erase-mode .triangle:not([data-state="0"]) {
+  cursor: crosshair;
+}
+
 .achievement-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(6px);
 }
 
 .triangle {
@@ -80,8 +107,21 @@ body {
   padding: 0;
   border: none;
   background-color: transparent;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
   cursor: pointer;
-  transition: filter 220ms ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: filter 220ms ease, background-color 150ms ease;
+}
+
+@media (hover: hover) {
+  .triangle-grid:not(.read-only):not(.erase-mode) .triangle:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+  }
+
+  .triangle-grid.erase-mode:not(.read-only) .triangle:not([data-state="0"]):hover {
+    background-color: rgba(239, 68, 68, 0.16);
+  }
 }
 
 .triangle.synergy {
@@ -102,11 +142,13 @@ body {
 
 .triangle-preview {
   opacity: 0;
-  transition: opacity 220ms ease-out;
+  transition: opacity 180ms ease-out;
 }
 
-.triangle[data-state="0"][data-preview] .triangle-preview {
-  opacity: 1;
+@media (hover: hover) {
+  .triangle[data-state="0"][data-preview] .triangle-preview {
+    opacity: 1;
+  }
 }
 
 .triangle-preview.t1 {
@@ -129,14 +171,62 @@ body {
   background: linear-gradient(45deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 48%);
 }
 
-.triangle:focus-visible {
+@keyframes focus-reticle-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 0.96;
+  }
+}
+
+.triangle:focus-visible,
+.triangle.initial-focus:focus {
   z-index: 2;
-  outline: 2px solid rgba(255, 255, 255, 0.9);
-  outline-offset: -2px;
+  outline: none;
+}
+
+.triangle:focus-visible::after,
+.triangle.initial-focus:focus::after {
+  --focus-color: var(--synergy-color, #38bdf8);
+  content: "";
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  border-radius: 3px;
+  background:
+    linear-gradient(var(--focus-color), var(--focus-color)) top left / 28% 2px no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) top left / 2px 28% no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) top right / 28% 2px no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) top right / 2px 28% no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) bottom left / 28% 2px no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) bottom left / 2px 28% no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) bottom right / 28% 2px no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) bottom right / 2px 28% no-repeat,
+    radial-gradient(
+      circle at center,
+      color-mix(in srgb, var(--focus-color) 14%, transparent) 0%,
+      transparent 72%
+    );
+  filter: drop-shadow(0 0 4px var(--focus-color));
+  animation: focus-reticle-pulse 3.6s ease-in-out infinite;
+}
+
+.triangle-grid.erase-mode .triangle:focus-visible::after,
+.triangle-grid.erase-mode .triangle.initial-focus:focus::after {
+  --focus-color: #f87171;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .triangle:focus-visible::after,
+  .triangle.initial-focus:focus::after {
+    animation: none;
+  }
 }
 
 .tbg {
-  background-color: gray;
+  background-color: #94a3b8;
   transition: background-color 200ms ease;
 }
 

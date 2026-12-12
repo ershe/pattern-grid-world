@@ -13,11 +13,18 @@ let cohesionResetTimerId = null;
 let clockIntervalId = null;
 let isResetting = false;
 let isReadOnlyPattern = false;
+let isEraseMode = false;
+let isPointerDragging = false;
+let suppressNextClick = false;
+const dragVisitedCells = new Set();
 let attemptStartTimeMs = null;
 let triggerCount = 0;
 
 const gridElement = document.getElementById("triangle-grid");
 const patternListElement = document.getElementById("pattern-list");
+const patternsDrawer = document.getElementById("patterns-drawer");
+const patternsBackdrop = document.getElementById("patterns-backdrop");
+const closePatternsDrawerButton = document.getElementById("close-patterns-drawer");
 const statusElement = document.getElementById("status-message");
 const liveStatsElement = document.getElementById("live-stats");
 const liveClockElement = document.getElementById("live-clock");
@@ -30,13 +37,14 @@ const achievementTriggers = document.getElementById("achievement-triggers");
 const closeAchievementButton = document.getElementById("close-achievement-dialog");
 const saveButton = document.getElementById("save-pattern");
 const togglePatternsButton = document.getElementById("toggle-patterns");
+const toggleEraseButton = document.getElementById("toggle-erase-mode");
 const clearButton = document.getElementById("clear-pattern");
 const gridSizeButtons = Array.from(document.querySelectorAll(".grid-size-btn"));
 
 function setStatus(message, isError = false) {
   statusElement.textContent = message;
   statusElement.classList.toggle("text-red-400", isError);
-  statusElement.classList.toggle("text-white/60", !isError);
+  statusElement.classList.toggle("text-white/65", !isError);
 }
 
 function clearCellPreview(cell) {
@@ -119,8 +127,8 @@ function getCornerStateFromPointer(cell, event) {
 }
 
 function getInitialStateFromClick(cell, event) {
-  // Keyboard activation (detail === 0) has no pointer coordinates; default to state 1.
-  if (event.detail === 0) {
+  // Keyboard activation (detail === 0 without pointer coordinates) defaults to state 1.
+  if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) {
     return 1;
   }
 
@@ -162,9 +170,10 @@ function updateGridSizeSelector(side) {
   gridSizeButtons.forEach((button) => {
     const isSelected = Number(button.dataset.gridSide) === side;
     button.setAttribute("aria-pressed", String(isSelected));
-    button.classList.toggle("bg-white/25", isSelected);
+    button.classList.toggle("bg-white/20", isSelected);
+    button.classList.toggle("shadow-sm", isSelected);
     button.classList.toggle("text-white", isSelected);
-    button.classList.toggle("border-white/50", isSelected);
+    button.classList.toggle("text-white/75", !isSelected);
   });
 }
 
@@ -195,13 +204,37 @@ function moveFocusByArrow(currentIndex, key) {
       return;
   }
 
-  cells[nextIndex]?.focus();
+  cells[nextIndex]?.focus({ preventScroll: true });
 }
 
 function cycleCellState(cell) {
   const current = Number(cell.dataset.state);
   const next = current < 1 || current >= MAX_STATE ? 1 : current + 1;
   applyCellState(cell, next);
+  updateSynergy();
+}
+
+function triggerCellInteraction(cell, event) {
+  const current = Number(cell.dataset.state);
+  if (isEraseMode) {
+    if (current !== 0) {
+      triggerCount++;
+      applyCellState(cell, 0);
+      updateLiveStats();
+      updateSynergy();
+    }
+    return;
+  }
+
+  triggerCount++;
+  const next =
+    current < 1
+      ? getInitialStateFromClick(cell, event)
+      : current >= MAX_STATE
+        ? 1
+        : current + 1;
+  applyCellState(cell, next);
+  updateLiveStats();
   updateSynergy();
 }
 
@@ -296,6 +329,27 @@ function setReadOnlyMode(readOnly) {
   gridElement.setAttribute("aria-readonly", String(readOnly));
 }
 
+function endPointerDrag() {
+  if (!isPointerDragging) return;
+  isPointerDragging = false;
+  dragVisitedCells.clear();
+  setTimeout(() => {
+    suppressNextClick = false;
+  }, 0);
+}
+
+function setEraseMode(enabled) {
+  isEraseMode = enabled;
+  gridElement.classList.toggle("erase-mode", enabled);
+  toggleEraseButton.setAttribute("aria-pressed", String(enabled));
+  toggleEraseButton.classList.toggle("bg-red-500/25", enabled);
+  toggleEraseButton.classList.toggle("border-red-400/50", enabled);
+  toggleEraseButton.classList.toggle("text-red-200", enabled);
+  toggleEraseButton.classList.toggle("bg-white/[0.06]", !enabled);
+  toggleEraseButton.classList.toggle("border-white/15", !enabled);
+  toggleEraseButton.classList.toggle("text-white/90", !enabled);
+}
+
 function buildGrid(side) {
   cancelCohesionReset();
   stopLiveClock(true);
@@ -331,7 +385,7 @@ function buildGrid(side) {
     applyCellState(cell, 0);
 
     cell.addEventListener("mousemove", (event) => {
-      if (isReadOnlyPattern || Number(cell.dataset.state) !== 0) return;
+      if (isReadOnlyPattern || isEraseMode || Number(cell.dataset.state) !== 0) return;
       applyCellPreview(cell, getCornerStateFromPointer(cell, event));
     });
 
@@ -339,22 +393,28 @@ function buildGrid(side) {
       clearCellPreview(cell);
     });
 
+    cell.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (isReadOnlyPattern || isResetting) return;
+
+      isPointerDragging = true;
+      suppressNextClick = true;
+      dragVisitedCells.clear();
+      dragVisitedCells.add(i);
+      triggerCellInteraction(cell, event);
+    });
+
     cell.addEventListener("click", (event) => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
       if (isReadOnlyPattern) {
         setStatus("Completed pattern is read-only. Click Clear to start a new grid.");
         return;
       }
-      triggerCount++;
-      const current = Number(cell.dataset.state);
-      const next =
-        current < 1
-          ? getInitialStateFromClick(cell, event)
-          : current >= MAX_STATE
-            ? 1
-            : current + 1;
-      applyCellState(cell, next);
-      updateLiveStats();
-      updateSynergy();
+      if (isResetting) return;
+      triggerCellInteraction(cell, event);
     });
 
     cell.addEventListener("contextmenu", (event) => {
@@ -482,12 +542,44 @@ async function savePattern({ achievement = null, durationMs = null, triggers = n
     if (!achievement) {
       setStatus("Pattern saved.");
     }
-    if (!patternListElement.classList.contains("hidden")) {
+    if (!patternsDrawer.classList.contains("hidden")) {
       await fetchAndRenderPatterns();
     }
   } catch (err) {
     setStatus(err.message, true);
   }
+}
+
+function createPatternThumbnailSvg(stateString) {
+  const tokens = String(stateString).trim().split(/\s+/).map(Number);
+  const side = Math.sqrt(tokens.length);
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${side} ${side}`);
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("h-12", "w-12", "shrink-0", "rounded-md", "bg-black/60", "border", "border-white/10");
+
+  if (!Number.isInteger(side) || side <= 0) return svg;
+
+  const themes = window.NorseSynergy.evaluateGridSynergy(tokens, side);
+
+  tokens.forEach((state, idx) => {
+    if (!state || state < 1 || state > MAX_STATE) return;
+    const x = idx % side;
+    const y = Math.floor(idx / side);
+    let points = "";
+    if (state === 1) points = `${x},${y} ${x},${y + 1} ${x + 1},${y}`;
+    else if (state === 2) points = `${x + 1},${y} ${x},${y} ${x + 1},${y + 1}`;
+    else if (state === 3) points = `${x + 1},${y + 1} ${x},${y + 1} ${x + 1},${y}`;
+    else points = `${x},${y + 1} ${x},${y} ${x + 1},${y + 1}`;
+
+    const poly = document.createElementNS(ns, "polygon");
+    poly.setAttribute("points", points);
+    poly.setAttribute("fill", themes[idx]?.color || "#94a3b8");
+    svg.appendChild(poly);
+  });
+
+  return svg;
 }
 
 async function fetchAndRenderPatterns() {
@@ -501,8 +593,8 @@ async function fetchAndRenderPatterns() {
 
   if (!states || states.length === 0) {
     const emptyItem = document.createElement("li");
-    emptyItem.className = "p-2 text-base text-white/75";
-    emptyItem.textContent = "No saved patterns yet.";
+    emptyItem.className = "p-4 text-center text-sm text-white/60 border border-dashed border-white/10 rounded-xl";
+    emptyItem.textContent = "No saved patterns yet. Place triangles and tap Save.";
     patternListElement.appendChild(emptyItem);
     return;
   }
@@ -512,18 +604,49 @@ async function fetchAndRenderPatterns() {
     const button = document.createElement("button");
     button.type = "button";
     button.className =
-      "w-full text-left p-2.5 text-base text-white/90 rounded cursor-pointer hover:text-green-300 hover:bg-black/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
+      "w-full flex items-center gap-3 text-left p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.12] border border-white/10 hover:border-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
 
-    const compactState = String(entry.state).replace(/\s+/g, "");
+    const thumbnail = createPatternThumbnailSvg(entry.state);
+    button.appendChild(thumbnail);
+
+    const details = document.createElement("div");
+    details.className = "min-w-0 flex-1 flex flex-col gap-1";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "flex items-center gap-2 min-w-0";
+
+    const tokens = String(entry.state).trim().split(/\s+/);
+    const side = Math.sqrt(tokens.length);
+    const gridLabel = Number.isInteger(side) ? `${side}×${side}` : "Grid";
+
+    const title = document.createElement("span");
+    title.className = "text-sm font-semibold text-white truncate";
+    title.textContent = entry.achievement || `${gridLabel} Pattern #${entry.id}`;
+    titleRow.appendChild(title);
+
+    if (entry.achievement) {
+      const badge = document.createElement("span");
+      badge.className =
+        "shrink-0 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded bg-amber-400/15 text-amber-300 border border-amber-400/25";
+      badge.textContent = gridLabel;
+      titleRow.appendChild(badge);
+    }
+
+    details.appendChild(titleRow);
+
+    const metaRow = document.createElement("div");
+    metaRow.className = "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/55 tabular-nums";
     const metaParts = [];
-    if (entry.achievement) metaParts.push(entry.achievement);
     if (typeof entry.duration_ms === "number") metaParts.push(formatDuration(entry.duration_ms));
     if (typeof entry.triggers === "number") metaParts.push(`${entry.triggers} triggers`);
-    const prefix = metaParts.length > 0 ? `[${metaParts.join(" · ")}] ` : "";
+    if (entry.date_created) metaParts.push(entry.date_created);
+    metaRow.textContent = metaParts.join(" · ");
+    details.appendChild(metaRow);
 
-    button.textContent = `${prefix}Pattern: ${compactState} (${entry.date_created})`;
+    button.appendChild(details);
     button.addEventListener("click", () => {
       applyPatternString(entry.state, entry.achievement);
+      closePatternsDrawer();
       const label = entry.achievement
         ? `${entry.achievement} (#${entry.id}) — read-only`
         : `pattern #${entry.id}`;
@@ -535,27 +658,71 @@ async function fetchAndRenderPatterns() {
   });
 }
 
+function openPatternsDrawer() {
+  patternsBackdrop.classList.remove("hidden");
+  patternsDrawer.classList.remove("hidden");
+  patternsDrawer.classList.add("flex");
+  patternsDrawer.setAttribute("aria-hidden", "false");
+  togglePatternsButton.setAttribute("aria-expanded", "true");
+  closePatternsDrawerButton.focus();
+}
+
+function closePatternsDrawer() {
+  patternsBackdrop.classList.add("hidden");
+  patternsDrawer.classList.add("hidden");
+  patternsDrawer.classList.remove("flex");
+  patternsDrawer.setAttribute("aria-hidden", "true");
+  togglePatternsButton.setAttribute("aria-expanded", "false");
+}
+
 async function togglePatterns() {
-  const isHidden = patternListElement.classList.contains("hidden");
+  const isHidden = patternsDrawer.classList.contains("hidden");
 
   if (!isHidden) {
-    patternListElement.classList.add("hidden");
-    patternListElement.classList.remove("flex");
-    togglePatternsButton.setAttribute("aria-expanded", "false");
+    closePatternsDrawer();
     return;
   }
 
   try {
     await fetchAndRenderPatterns();
-    patternListElement.classList.remove("hidden");
-    patternListElement.classList.add("flex");
-    togglePatternsButton.setAttribute("aria-expanded", "true");
+    openPatternsDrawer();
   } catch (err) {
     setStatus(err.message, true);
   }
 }
 
 buildGrid(getSavedGridSide());
+const initialCell = getCells()[0];
+if (initialCell) {
+  initialCell.classList.add("initial-focus");
+  initialCell.focus({ preventScroll: true });
+  initialCell.addEventListener(
+    "blur",
+    () => initialCell.classList.remove("initial-focus"),
+    { once: true }
+  );
+  initialCell.addEventListener(
+    "pointerdown",
+    () => initialCell.classList.remove("initial-focus"),
+    { once: true }
+  );
+}
+gridElement.addEventListener("dblclick", (event) => {
+  event.preventDefault();
+});
+window.addEventListener("pointermove", (event) => {
+  if (!isPointerDragging || isReadOnlyPattern || isResetting) return;
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const cell = target?.closest?.(".triangle");
+  if (!cell || !gridElement.contains(cell)) return;
+
+  const cellIdx = Number(cell.dataset.cellIdx);
+  if (dragVisitedCells.has(cellIdx)) return;
+  dragVisitedCells.add(cellIdx);
+  triggerCellInteraction(cell, event);
+});
+window.addEventListener("pointerup", endPointerDrag);
+window.addEventListener("pointercancel", endPointerDrag);
 closeAchievementButton.addEventListener("click", () => {
   achievementDialog.close();
   getCells()[0]?.focus();
@@ -576,4 +743,16 @@ saveButton.addEventListener("click", () => {
   void savePattern();
 });
 togglePatternsButton.addEventListener("click", togglePatterns);
+closePatternsDrawerButton.addEventListener("click", closePatternsDrawer);
+patternsBackdrop.addEventListener("click", closePatternsDrawer);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !patternsDrawer.classList.contains("hidden")) {
+    closePatternsDrawer();
+    togglePatternsButton.focus();
+  }
+});
+toggleEraseButton.addEventListener("click", () => {
+  setEraseMode(!isEraseMode);
+  setStatus(isEraseMode ? "Erase mode active — tap any triangle to clear it." : "Draw mode active.");
+});
 clearButton.addEventListener("click", clearGrid);
