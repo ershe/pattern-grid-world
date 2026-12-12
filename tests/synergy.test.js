@@ -192,7 +192,7 @@ describe("detectGridCohesion", () => {
     });
 
     const mosaicColors = evaluateGridSynergy(mosaic, 4);
-    assert.ok(mosaicColors.every((theme) => theme && theme.name.includes("Victory Resonance")));
+    assert.ok(mosaicColors.every((theme) => theme && !theme.name.includes("Victory Resonance")));
     assert.notEqual(mosaicColors[0].color, mosaicColors[1].color);
   });
 });

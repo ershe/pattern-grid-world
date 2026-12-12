@@ -4,6 +4,66 @@ import { MAX_STATE } from "./constants.js";
 import { formatDuration } from "./stats.js";
 import { getEntryPoints } from "./storage.js";
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const COPY_FEEDBACK_MS = 1500;
+
+function createCopyIconSvg(copied = false) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.75");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "h-4 w-4");
+
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute(
+    "d",
+    copied
+      ? "M4.5 10.5l3.5 3.5 7.5-8"
+      : "M7 6V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5v7a1.5 1.5 0 0 1-1.5 1.5H14M4.5 7h7A1.5 1.5 0 0 1 13 8.5v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 15.5v-7A1.5 1.5 0 0 1 4.5 7z",
+  );
+  svg.appendChild(path);
+  return svg;
+}
+
+function createCopySequenceButton(state, onError) {
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className =
+    "shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-white/40 hover:text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
+  copyBtn.setAttribute("aria-label", "Copy state sequence");
+  copyBtn.title = "Copy state sequence";
+  copyBtn.appendChild(createCopyIconSvg(false));
+
+  let resetTimerId = null;
+  copyBtn.addEventListener("click", async () => {
+    const sequence = String(state ?? "").trim();
+    if (!sequence) return;
+    try {
+      await navigator.clipboard.writeText(sequence);
+      if (resetTimerId) clearTimeout(resetTimerId);
+      copyBtn.replaceChildren(createCopyIconSvg(true));
+      copyBtn.classList.remove("text-white/40");
+      copyBtn.classList.add("text-emerald-400");
+      copyBtn.title = "Copied";
+      resetTimerId = setTimeout(() => {
+        copyBtn.replaceChildren(createCopyIconSvg(false));
+        copyBtn.classList.remove("text-emerald-400");
+        copyBtn.classList.add("text-white/40");
+        copyBtn.title = "Copy state sequence";
+        resetTimerId = null;
+      }, COPY_FEEDBACK_MS);
+    } catch {
+      onError("Copy failed. Please copy the state sequence manually.");
+    }
+  });
+
+  return copyBtn;
+}
+
 function createPatternThumbnailSvg(stateString) {
   const tokens = String(stateString).trim().split(/\s+/).map(Number);
   const side = Math.sqrt(tokens.length);
@@ -89,16 +149,19 @@ export function createPatternsDrawer({
     backdrop.classList.remove("hidden");
     drawer.classList.remove("hidden");
     drawer.classList.add("flex");
-    drawer.setAttribute("aria-hidden", "false");
+    drawer.inert = false;
     toggleButton.setAttribute("aria-expanded", "true");
     closeButton.focus();
   }
 
   function close() {
+    if (drawer.contains(document.activeElement)) {
+      toggleButton.focus();
+    }
     backdrop.classList.add("hidden");
     drawer.classList.add("hidden");
     drawer.classList.remove("flex");
-    drawer.setAttribute("aria-hidden", "true");
+    drawer.inert = true;
     toggleButton.setAttribute("aria-expanded", "false");
   }
 
@@ -135,10 +198,11 @@ export function createPatternsDrawer({
 
       entries.forEach((entry) => {
       const item = document.createElement("li");
+      item.className = "flex items-center gap-1.5";
       const button = document.createElement("button");
       button.type = "button";
       button.className =
-        "w-full flex items-center gap-3 text-left p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.12] border border-white/10 hover:border-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
+        "min-w-0 flex-1 flex items-center gap-3 text-left p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.12] border border-white/10 hover:border-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
 
       button.appendChild(createPatternThumbnailSvg(entry.state));
 
@@ -186,6 +250,7 @@ export function createPatternsDrawer({
       });
 
       item.appendChild(button);
+      item.appendChild(createCopySequenceButton(entry.state, onError));
       listElement.appendChild(item);
       });
     });

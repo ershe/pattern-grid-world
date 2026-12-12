@@ -1,5 +1,3 @@
-import { detectGridCohesion } from "./detector.js";
-import { VICTORY_HUES } from "./scoring.js";
 import { DIODE_VECTORS, EDGE_TOUCHES, NORSE_THEMES, OPPOSITE_DIR } from "./themes.js";
 
 function getNeighbors(idx, total, cols) {
@@ -230,29 +228,14 @@ function modulateWithCircuit(baseTheme, idx, cols, circuit) {
   };
 }
 
-function resolveVictoryTheme(state, kind) {
-  const hues = VICTORY_HUES[kind] || VICTORY_HUES["Quad-Axis Mandala"];
-  const hue = hues[(state - 1) % hues.length];
-  return {
-    name: `${kind} — Victory Resonance`,
-    color: `hsl(${hue}, 95%, 64%)`,
-    glow: `hsla(${hue}, 95%, 64%, 0.96)`,
-  };
-}
-
 /**
  * Evaluates Norse mythology colors for every cell, combining negative space,
- * local bonds, cluster harmony, global circuit bus resonance, and winning states.
+ * local bonds, cluster harmony, and global circuit bus resonance.
  * @param {number[]} states
  * @param {number} cols
  * @returns {Array<{ name: string, color: string, glow: string } | null>}
  */
 export function evaluateGridSynergy(states, cols) {
-  const cohesion = detectGridCohesion(states, cols);
-  if (cohesion.achieved) {
-    return states.map((state) => (state > 0 ? resolveVictoryTheme(state, cohesion.kind) : null));
-  }
-
   const voidCounts = states.map((_, idx) => countNegativeSpace(states, cols, idx));
   const connections = buildAdjacencyGraph(states, cols);
   const clusterMeta = computeClusterMetadata(states, connections, voidCounts);
