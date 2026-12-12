@@ -1,15 +1,25 @@
+const fs = require("node:fs");
 const path = require("node:path");
 const express = require("express");
 const { createStatesRouter } = require("./routes");
 
-const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, "../../public");
+const DIST_DIR = path.resolve(__dirname, "../../dist");
+const CLIENT_DIR = path.resolve(__dirname, "../client");
+
+function resolveDefaultPublicDir() {
+  return fs.existsSync(DIST_DIR) ? DIST_DIR : CLIENT_DIR;
+}
 
 /**
  * Builds the Express application with injected dependencies.
  * @param {{ db: import("@neondatabase/serverless").NeonQueryFunction<false, false>, publicDir?: string, getNow?: () => Date }} options
  * @returns {express.Express}
  */
-function createApp({ db, publicDir = DEFAULT_PUBLIC_DIR, getNow = () => new Date() }) {
+function createApp({
+  db,
+  publicDir = resolveDefaultPublicDir(),
+  getNow = () => new Date(),
+}) {
   const app = express();
 
   app.use(express.static(publicDir));

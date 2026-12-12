@@ -1,0 +1,13 @@
+export const ALLOWED_GRID_SIDES = new Set([4, 6, 8, 12, 16]);
+export const MIN_GRID_SIDE = 4;
+export const MAX_GRID_SIDE = 16;
+export const DEFAULT_GRID_SIDE = 8;
+export const STORAGE_KEY_GRID_SIDE = "pattern-grid-world:grid-side";
+export const STORAGE_KEY_TOTAL_SCORE = "pattern-grid-world:total-score";
+export const MAX_STATE = 4;
+export const PULSE_DURATION_MS = 5000;
+export const BLACKOUT_HOLD_MS = 800;
+export const CLICK_SUPPRESS_WINDOW_MS = 500;
+export const API_ENDPOINT = "/api/states";
+export const SHAPE_CLASSES = ["t1", "t2", "t3", "t4"];
+export const STATE_CLASSES = ["tbg", ...SHAPE_CLASSES];

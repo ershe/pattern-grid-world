@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 /* Use dynamic viewport height on mobile browsers so address bars don't clip the grid */
 html,
 body {

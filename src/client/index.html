@@ -3,9 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pattern Grid World — Triangles</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="/css/styles.css" />
+    <title>Pattern Grid World</title>
   </head>
   <body class="app-shell flex flex-col overflow-hidden bg-[#06080f] text-white/90 text-base antialiased selection:bg-sky-500/30">
     <!-- Ambient background glow -->
@@ -25,7 +23,7 @@
                 <polygon points="15,15 15,5 5,15" class="opacity-45" />
               </svg>
             </span>
-            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white truncate">Triangles</h1>
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white truncate">Pattern Grid World</h1>
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
@@ -36,6 +34,16 @@
               <span id="live-clock" aria-label="Elapsed time">0.0s</span>
               <span class="text-white/25" aria-hidden="true">·</span>
               <span id="live-triggers" aria-label="Trigger count">0 triggers</span>
+            </div>
+
+            <div
+              id="total-score-pill"
+              class="flex flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-400/25 text-xs sm:text-sm font-semibold tabular-nums text-amber-200"
+              title="Total symmetry points">
+              <svg class="h-3.5 w-3.5 text-amber-300 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="M10 1.5l2.47 5.01 5.53.8-4 3.9.94 5.51L10 14.12l-4.94 2.6.94-5.51-4-3.9 5.53-.8L10 1.5z" />
+              </svg>
+              <span id="total-score" aria-label="Total score">0 pts</span>
             </div>
           </div>
         </div>
@@ -155,18 +163,28 @@
       aria-labelledby="achievement-heading"
       class="achievement-dialog m-auto rounded-2xl bg-zinc-950/95 text-white border border-white/20 p-5 sm:p-7 shadow-2xl max-w-md w-[92vw]">
       <div class="flex flex-col gap-4">
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.9)]" aria-hidden="true"></span>
-          <p class="text-xs sm:text-sm uppercase tracking-widest text-amber-300 font-semibold">Cohesion Achieved</p>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.9)]" aria-hidden="true"></span>
+            <p class="text-xs sm:text-sm uppercase tracking-widest text-amber-300 font-semibold">Cohesion Achieved</p>
+          </div>
+          <span
+            id="achievement-rarity"
+            class="px-2 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider bg-amber-400/15 text-amber-200 border border-amber-400/30">
+          </span>
         </div>
         <h2 id="achievement-heading" class="text-2xl sm:text-3xl font-bold text-white leading-tight"></h2>
         <dl class="grid grid-cols-2 gap-3 text-sm sm:text-base bg-white/[0.04] rounded-xl p-4 border border-white/10">
+          <dt class="text-white/70">Points Awarded</dt>
+          <dd id="achievement-points" class="text-right font-bold text-amber-300 tabular-nums"></dd>
+          <dt class="text-white/70">Total Score</dt>
+          <dd id="achievement-total-score" class="text-right font-semibold text-white tabular-nums"></dd>
           <dt class="text-white/70">Grid Size</dt>
           <dd id="achievement-grid-size" class="text-right font-semibold text-white"></dd>
           <dt class="text-white/70">Completion Time</dt>
-          <dd id="achievement-duration" class="text-right font-semibold text-amber-300 tabular-nums"></dd>
+          <dd id="achievement-duration" class="text-right font-semibold text-sky-300 tabular-nums"></dd>
           <dt class="text-white/70">Triggers</dt>
-          <dd id="achievement-triggers" class="text-right font-semibold text-sky-300 tabular-nums"></dd>
+          <dd id="achievement-triggers" class="text-right font-semibold text-white/90 tabular-nums"></dd>
           <dt class="text-white/70">Archive</dt>
           <dd class="text-right font-semibold text-emerald-300">Auto-saved</dd>
         </dl>
@@ -179,7 +197,6 @@
       </div>
     </dialog>
 
-    <script src="/js/synergy.js"></script>
-    <script src="/js/app.js"></script>
+    <script type="module" src="/js/app/main.js"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "name": "pattern-grid-world",
   "version": "1.0.0",
-  "description": "Interactive square triangle pattern editor with Norse circuit synergy and SQLite persistence",
+  "description": "Interactive square triangle pattern editor with Norse circuit synergy, D4 symmetry engine, Vite, and Neon Postgres persistence",
   "private": true,
   "engines": {
     "node": ">=20.0.0"
@@ -10,6 +10,9 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server/index.js",
     "dev": "nodemon --env-file-if-exists=.env src/server/index.js",
+    "dev:client": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
@@ -17,6 +20,9 @@
     "express": "^4.18.2"
   },
   "devDependencies": {
-    "nodemon": "^3.0.2"
+    "@tailwindcss/vite": "^4.3.5",
+    "nodemon": "^3.0.2",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.2"
   }
 }

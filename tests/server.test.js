@@ -7,6 +7,7 @@ const { validateStatePayload } = require("../src/server/routes");
 
 const FIXED_DATE = new Date(2026, 0, 2, 3, 4, 5);
 const VALID_STATE = "0 1 2 3 4 0 1 2 3 4 0 1 2 3 4 0";
+const PINWHEEL_STATE = "1 1 1 2 4 1 2 2 4 4 3 2 4 3 3 3";
 
 /**
  * In-memory query stub matching Neon's `sql.query(text, params)` interface for tests.
@@ -21,7 +22,7 @@ function createInMemoryNeonDb() {
         return [...rows].sort((a, b) => b.id - a.id);
       }
       if (sql.startsWith("INSERT")) {
-        const [state, dateCreated, achievement, durationMs, triggers] = params;
+        const [state, dateCreated, achievement, durationMs, triggers, points] = params;
         const row = {
           id: nextId++,
           state,
@@ -29,6 +30,7 @@ function createInMemoryNeonDb() {
           achievement,
           duration_ms: durationMs,
           triggers,
+          points,
         };
         rows.push(row);
         return [{ id: row.id }];
@@ -50,17 +52,29 @@ describe("validateStatePayload", () => {
     assert.equal(result.ok, true);
     assert.deepEqual(result.value, {
       state: VALID_STATE,
+      side: 4,
+      tokens: [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0],
       dateCreated: "2026-01-02 03:04:05",
       achievement: null,
       durationMs: null,
       triggers: null,
+      points: null,
     });
   });
 
-  it("rejects states with unsupported grid sizes or out-of-range digits", () => {
+  it("rejects states with unsupported/odd grid sizes, malformed timestamps, or out-of-range digits", () => {
     assert.equal(validateStatePayload({ state: "0 1 2" }, () => FIXED_DATE).ok, false);
     assert.equal(
+      validateStatePayload({ state: new Array(25).fill("1").join(" ") }, () => FIXED_DATE).ok,
+      false
+    );
+    assert.equal(
       validateStatePayload({ state: "0 1 2 3 5 0 1 2 3 4 0 1 2 3 4 0" }, () => FIXED_DATE).ok,
+      false
+    );
+    assert.equal(
+      validateStatePayload({ state: VALID_STATE, date_created: "not-a-timestamp" }, () => FIXED_DATE)
+        .ok,
       false
     );
     assert.equal(validateStatePayload(null, () => FIXED_DATE).ok, false);
@@ -98,10 +112,11 @@ describe("API integration (/api/states)", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        state: VALID_STATE,
+        state: PINWHEEL_STATE,
         achievement: "4-Fold Pinwheel Symmetry",
         duration_ms: 14250,
         triggers: 28,
+        points: 99999, // Server must ignore spoofed points and award authoritative 350.
       }),
     });
     assert.equal(postRes.status, 201);
@@ -112,11 +127,27 @@ describe("API integration (/api/states)", () => {
     assert.equal(afterRes.status, 200);
     const afterBody = await afterRes.json();
     assert.equal(afterBody.states.length, 1);
-    assert.equal(afterBody.states[0].state, VALID_STATE);
+    assert.equal(afterBody.states[0].state, PINWHEEL_STATE);
     assert.equal(afterBody.states[0].date_created, "2026-01-02 03:04:05");
     assert.equal(afterBody.states[0].achievement, "4-Fold Pinwheel Symmetry");
     assert.equal(afterBody.states[0].duration_ms, 14250);
     assert.equal(afterBody.states[0].triggers, 28);
+    assert.equal(afterBody.states[0].points, 350);
+  });
+
+  it("rejects forged achievement or points on a non-winning grid", async () => {
+    const res = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        state: VALID_STATE,
+        achievement: "Quad-Axis Mandala",
+        points: 1600,
+      }),
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.match(body.error, /does not satisfy/i);
   });
 
   it("returns 400 on invalid pattern payload", async () => {
@@ -134,6 +165,6 @@ describe("API integration (/api/states)", () => {
     const res = await fetch(`${baseUrl}/`);
     assert.equal(res.status, 200);
     const html = await res.text();
-    assert.match(html, /Triangles/);
+    assert.match(html, /Pattern Grid World/);
   });
 });

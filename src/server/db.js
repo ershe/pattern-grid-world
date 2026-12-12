@@ -7,19 +7,24 @@ const CREATE_STATE_TABLE_SQL = `
     date_created TEXT NOT NULL,
     achievement TEXT,
     duration_ms INTEGER,
-    triggers INTEGER
+    triggers INTEGER,
+    points INTEGER
   )
 `;
 
+const DEFAULT_LIST_LIMIT = 100;
+const MAX_LIST_LIMIT = 200;
+
 const SELECT_ALL_STATES_SQL =
-  "SELECT id, state, date_created, achievement, duration_ms, triggers FROM statetb ORDER BY id DESC";
+  "SELECT id, state, date_created, achievement, duration_ms, triggers, points FROM statetb ORDER BY id DESC LIMIT $1";
 const INSERT_STATE_SQL =
-  "INSERT INTO statetb (state, date_created, achievement, duration_ms, triggers) VALUES ($1, $2, $3, $4, $5) RETURNING id";
+  "INSERT INTO statetb (state, date_created, achievement, duration_ms, triggers, points) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id";
 
 const OPTIONAL_COLUMNS = [
   { name: "achievement", definition: "TEXT" },
   { name: "duration_ms", definition: "INTEGER" },
   { name: "triggers", definition: "INTEGER" },
+  { name: "points", definition: "INTEGER" },
 ];
 
 /**
@@ -57,12 +62,16 @@ async function initSchema(db) {
 }
 
 /**
- * Lists all saved pattern states, newest first.
+ * Lists saved pattern states, newest first, bounded by limit.
  * @param {import("@neondatabase/serverless").NeonQueryFunction<false, false>} db
- * @returns {Promise<Array<{ id: number, state: string, date_created: string, achievement: string | null, duration_ms: number | null, triggers: number | null }>>}
+ * @param {number} [limit]
+ * @returns {Promise<Array<{ id: number, state: string, date_created: string, achievement: string | null, duration_ms: number | null, triggers: number | null, points: number | null }>>}
  */
-async function listStates(db) {
-  return db.query(SELECT_ALL_STATES_SQL);
+async function listStates(db, limit = DEFAULT_LIST_LIMIT) {
+  const safeLimit = Number.isInteger(limit)
+    ? Math.min(MAX_LIST_LIMIT, Math.max(1, limit))
+    : DEFAULT_LIST_LIMIT;
+  return db.query(SELECT_ALL_STATES_SQL, [safeLimit]);
 }
 
 /**
@@ -71,13 +80,17 @@ async function listStates(db) {
  * @param {{ state: string, dateCreated: string, achievement?: string | null, durationMs?: number | null, triggers?: number | null }} entry
  * @returns {Promise<{ id: number }>}
  */
-async function createState(db, { state, dateCreated, achievement = null, durationMs = null, triggers = null }) {
+async function createState(
+  db,
+  { state, dateCreated, achievement = null, durationMs = null, triggers = null, points = null }
+) {
   const rows = await db.query(INSERT_STATE_SQL, [
     state,
     dateCreated,
     achievement,
     durationMs,
     triggers,
+    points,
   ]);
   return { id: rows[0].id };
 }
@@ -91,6 +104,8 @@ async function closeDatabase() {
 }
 
 module.exports = {
+  DEFAULT_LIST_LIMIT,
+  MAX_LIST_LIMIT,
   resolveDatabaseUrl,
   openDatabase,
   initSchema,
