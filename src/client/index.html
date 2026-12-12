@@ -55,12 +55,17 @@
         <!-- Top row: Brand, Live Stats, Score, Mobile Nav Toggle -->
         <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-h-[2rem]">
           <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-            <span class="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400/10 to-indigo-500/10 border border-white/[0.08] shadow-inner" aria-hidden="true">
-              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 text-sky-300/85" viewBox="0 0 16 16" fill="currentColor">
+            <button
+              id="refresh-page"
+              type="button"
+              aria-label="Refresh page"
+              title="Refresh page"
+              class="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400/10 to-indigo-500/10 hover:from-sky-400/20 hover:to-indigo-500/20 active:scale-95 border border-white/[0.08] shadow-inner cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition">
+              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 text-sky-300/85" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                 <polygon points="1,1 15,1 1,15" />
                 <polygon points="15,15 15,5 5,15" class="opacity-45" />
               </svg>
-            </span>
+            </button>
             <h1 class="text-base sm:text-2xl font-bold tracking-tight text-white/90 truncate">Pattern Grid World</h1>
           </div>
 
@@ -72,16 +77,6 @@
               <span id="live-clock" aria-label="Elapsed time">0.0s</span>
               <span class="text-white/20" aria-hidden="true">·</span>
               <span id="live-triggers" aria-label="Trigger count">0 triggers</span>
-            </div>
-
-            <div
-              id="total-score-pill"
-              class="flex flex-row items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-amber-500/[0.06] border border-amber-400/15 text-[11px] sm:text-sm font-semibold tabular-nums text-amber-200/85"
-              title="Total symmetry points">
-              <svg class="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-300/85 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path d="M10 1.5l2.47 5.01 5.53.8-4 3.9.94 5.51L10 14.12l-4.94 2.6.94-5.51-4-3.9 5.53-.8L10 1.5z" />
-              </svg>
-              <span id="total-score" aria-label="Total score">0 pts</span>
             </div>
 
             <button
@@ -149,16 +144,28 @@
             </button>
           </div>
 
-          <div
-            id="grid-size-selector"
-            role="group"
-            aria-label="Grid size"
-            class="flex items-center gap-1 p-1 rounded-lg bg-white/[0.025] border border-white/[0.06] overflow-x-auto max-w-full">
-            <button type="button" data-grid-side="4" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">4×4</button>
-            <button type="button" data-grid-side="6" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">6×6</button>
-            <button type="button" data-grid-side="8" aria-pressed="true" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0 bg-white/[0.12] shadow-sm">8×8</button>
-            <button type="button" data-grid-side="12" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">12×12</button>
-            <button type="button" data-grid-side="16" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">16×16</button>
+          <div class="flex flex-wrap items-center gap-2 max-w-full">
+            <div
+              id="grid-size-selector"
+              role="group"
+              aria-label="Grid size"
+              class="flex items-center gap-1 p-1 rounded-lg bg-white/[0.025] border border-white/[0.06] overflow-x-auto max-w-full">
+              <button type="button" data-grid-side="4" aria-pressed="true" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0 bg-white/[0.12] shadow-sm">4×4</button>
+              <button type="button" data-grid-side="6" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">6×6</button>
+              <button type="button" data-grid-side="8" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">8×8</button>
+              <button type="button" data-grid-side="12" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">12×12</button>
+              <button type="button" data-grid-side="16" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors shrink-0">16×16</button>
+            </div>
+
+            <div
+              id="total-score-pill"
+              class="flex flex-row items-center gap-1 sm:gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/[0.06] border border-amber-400/15 text-xs sm:text-sm font-semibold tabular-nums text-amber-200/85 shrink-0"
+              title="Total symmetry points">
+              <svg class="h-3.5 w-3.5 text-amber-300/85 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="M10 1.5l2.47 5.01 5.53.8-4 3.9.94 5.51L10 14.12l-4.94 2.6.94-5.51-4-3.9 5.53-.8L10 1.5z" />
+              </svg>
+              <span id="total-score" aria-label="Total score">0 pts</span>
+            </div>
           </div>
         </nav>
       </div>

@@ -926,6 +926,7 @@ export function createGridController({
       const nextSide = Number(button.dataset.gridSide);
       if (!ALLOWED_GRID_SIDES.has(nextSide) || nextSide === currentGridSide) return;
       buildGrid(nextSide);
+      focusTopLeftCell();
       onStatus(`Grid resized to ${nextSide}×${nextSide}.`);
     });
   });

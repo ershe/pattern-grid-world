@@ -1,7 +1,7 @@
 export const ALLOWED_GRID_SIDES: ReadonlySet<number> = new Set([4, 6, 8, 12, 16]);
 export const MIN_GRID_SIDE = 4;
 export const MAX_GRID_SIDE = 16;
-export const DEFAULT_GRID_SIDE = 8;
+export const DEFAULT_GRID_SIDE = 4;
 export const STORAGE_KEY_GRID_SIDE = "pattern-grid-world:grid-side";
 export const STORAGE_KEY_TOTAL_SCORE = "pattern-grid-world:total-score";
 export const STORAGE_KEY_MOBILE_NAV_MINIMIZED = "pattern-grid-world:mobile-nav-minimized";

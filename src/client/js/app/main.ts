@@ -18,6 +18,7 @@ function requireElement<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+const refreshButton = requireElement<HTMLButtonElement>("refresh-page");
 const saveButton = requireElement<HTMLButtonElement>("save-pattern");
 const toggleEraseButton = requireElement<HTMLButtonElement>("toggle-erase-mode");
 const clearButton = requireElement<HTMLButtonElement>("clear-pattern");
@@ -220,3 +221,5 @@ toggleEraseButton.addEventListener("click", () => {
 });
 
 clearButton.addEventListener("click", () => grid.clearGrid());
+
+refreshButton.addEventListener("click", () => window.location.reload());

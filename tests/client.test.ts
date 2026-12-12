@@ -75,6 +75,7 @@ describe("createGridController (jsdom)", () => {
       <span id="total-score">0 pts</span>
       <button id="toggle-erase-mode" type="button">Erase</button>
       <button class="grid-size-btn" data-grid-side="4" type="button">4x4</button>
+      <button class="grid-size-btn" data-grid-side="8" type="button">8x8</button>
       <div id="triangle-grid"></div>
     `;
   });
@@ -199,6 +200,33 @@ describe("createGridController (jsdom)", () => {
     expect(onStatus).toHaveBeenCalledWith(
       "Pattern sequence already achieved — try a different variation.",
     );
+  });
+
+  it("focuses the upper-left grid cell when switching grid sizes", () => {
+    const stats = createStatsController({
+      liveStatsElement: document.getElementById("live-stats")!,
+      liveClockElement: document.getElementById("live-clock")!,
+      liveTriggersElement: document.getElementById("live-triggers")!,
+      totalScoreElement: document.getElementById("total-score")!,
+      initialScore: 0,
+    });
+
+    const size8Button = document.querySelector<HTMLButtonElement>('[data-grid-side="8"]')!;
+    const grid = createGridController({
+      gridElement: document.getElementById("triangle-grid")!,
+      gridSizeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>(".grid-size-btn")),
+      toggleEraseButton: document.getElementById("toggle-erase-mode") as HTMLButtonElement,
+      stats,
+      onStatus: vi.fn(),
+      onCohesionAchieved: vi.fn(),
+    });
+
+    grid.buildGrid(4);
+    size8Button.focus();
+    size8Button.click();
+
+    expect(grid.getCurrentSide()).toBe(8);
+    expect(document.activeElement).toBe(grid.getCells()[0]);
   });
 });
 
