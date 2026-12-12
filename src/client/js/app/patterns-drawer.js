@@ -1,5 +1,5 @@
 import { evaluateGridSynergy } from "../symmetry/index.js";
-import { fetchSavedPatterns } from "./api.js";
+import { fetchSavedPatterns, generateRecoveryCode, restoreSession } from "./api.js";
 import { MAX_STATE } from "./constants.js";
 import { formatDuration } from "./stats.js";
 import { getEntryPoints } from "./storage.js";
@@ -82,6 +82,7 @@ export function createPatternsDrawer({
   toggleButton,
   closeButton,
   onSelectPattern,
+  onRestored,
   onError,
 }) {
   function open() {
@@ -203,6 +204,136 @@ export function createPatternsDrawer({
       onError(err.message);
     }
   }
+
+  function createBackupSyncSection() {
+    const section = document.createElement("section");
+    section.className = "mt-auto border-t border-white/10 pt-3 flex flex-col gap-2 text-xs";
+
+    const heading = document.createElement("h3");
+    heading.className = "font-semibold uppercase tracking-wider text-white/60";
+    heading.textContent = "Backup / Sync";
+    section.appendChild(heading);
+
+    const backupRow = document.createElement("div");
+    backupRow.className = "flex items-center gap-2";
+
+    const getCodeBtn = document.createElement("button");
+    getCodeBtn.type = "button";
+    getCodeBtn.className =
+      "px-2.5 py-1.5 rounded bg-white/10 hover:bg-white/20 text-white font-medium transition-colors";
+    getCodeBtn.textContent = "Get Recovery Code";
+    backupRow.appendChild(getCodeBtn);
+    section.appendChild(backupRow);
+
+    const codeBox = document.createElement("div");
+    codeBox.className = "hidden flex-col gap-1.5 rounded bg-black/40 border border-white/10 p-2";
+
+    const codeRow = document.createElement("div");
+    codeRow.className = "flex items-center justify-between gap-2";
+
+    const codeText = document.createElement("code");
+    codeText.className = "font-mono text-[11px] text-emerald-300 break-all select-all";
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className =
+      "shrink-0 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white/90 text-[11px]";
+    copyBtn.textContent = "Copy";
+
+    codeRow.append(codeText, copyBtn);
+
+    const codeNote = document.createElement("p");
+    codeNote.className = "text-[11px] text-white/50";
+    codeNote.textContent = "Shown once. Generating a new code replaces the old one.";
+
+    codeBox.append(codeRow, codeNote);
+    section.appendChild(codeBox);
+
+    const restoreForm = document.createElement("form");
+    restoreForm.className = "flex items-center gap-2";
+
+    const restoreInput = document.createElement("input");
+    restoreInput.type = "text";
+    restoreInput.placeholder = "XXXX-XXXX-...";
+    restoreInput.setAttribute("aria-label", "Recovery code");
+    restoreInput.className =
+      "min-w-0 flex-1 px-2 py-1.5 rounded bg-black/40 border border-white/15 text-white placeholder:text-white/30 font-mono text-[11px]";
+
+    const restoreBtn = document.createElement("button");
+    restoreBtn.type = "submit";
+    restoreBtn.className =
+      "shrink-0 px-2.5 py-1.5 rounded bg-white/10 hover:bg-white/20 text-white font-medium transition-colors";
+    restoreBtn.textContent = "Restore Patterns";
+
+    restoreForm.append(restoreInput, restoreBtn);
+    section.appendChild(restoreForm);
+
+    const feedbackEl = document.createElement("p");
+    feedbackEl.className = "hidden text-[11px]";
+    section.appendChild(feedbackEl);
+
+    function setFeedback(message, isError = false) {
+      feedbackEl.textContent = message;
+      feedbackEl.classList.remove("hidden", "text-red-400", "text-emerald-300");
+      feedbackEl.classList.add(isError ? "text-red-400" : "text-emerald-300");
+    }
+
+    getCodeBtn.addEventListener("click", async () => {
+      getCodeBtn.disabled = true;
+      feedbackEl.classList.add("hidden");
+      try {
+        const code = await generateRecoveryCode();
+        codeText.textContent = code;
+        codeBox.classList.remove("hidden");
+        codeBox.classList.add("flex");
+      } catch (err) {
+        setFeedback(err.message, true);
+      } finally {
+        getCodeBtn.disabled = false;
+      }
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      if (!codeText.textContent) return;
+      try {
+        await navigator.clipboard.writeText(codeText.textContent);
+        copyBtn.textContent = "Copied";
+        setTimeout(() => {
+          copyBtn.textContent = "Copy";
+        }, 1500);
+      } catch {
+        setFeedback("Copy failed. Please copy the code manually.", true);
+      }
+    });
+
+    restoreForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const code = restoreInput.value.trim();
+      if (!code) {
+        setFeedback("Enter a recovery code.", true);
+        return;
+      }
+      restoreBtn.disabled = true;
+      feedbackEl.classList.add("hidden");
+      try {
+        await restoreSession(code);
+        restoreInput.value = "";
+        await refresh();
+        if (onRestored) {
+          await onRestored();
+        }
+        setFeedback("Patterns restored.");
+      } catch (err) {
+        setFeedback(err.message, true);
+      } finally {
+        restoreBtn.disabled = false;
+      }
+    });
+
+    drawer.appendChild(section);
+  }
+
+  createBackupSyncSection();
 
   toggleButton.addEventListener("click", toggle);
   closeButton.addEventListener("click", close);

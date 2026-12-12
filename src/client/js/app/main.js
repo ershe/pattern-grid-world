@@ -6,7 +6,7 @@ import { BLACKOUT_HOLD_MS, PULSE_DURATION_MS } from "./constants.js";
 import { createGridController } from "./grid.js";
 import { createPatternsDrawer } from "./patterns-drawer.js";
 import { createStatsController, formatDuration } from "./stats.js";
-import { getEntryPoints, getSavedGridSide, getSavedTotalScore } from "./storage.js";
+import { getEntryPoints, getSavedGridSide, getSavedTotalScore, persistTotalScore } from "./storage.js";
 
 const statusElement = document.getElementById("status-message");
 const saveButton = document.getElementById("save-pattern");
@@ -81,6 +81,11 @@ drawer = createPatternsDrawer({
       ? `${entry.achievement} (#${entry.id}) — read-only`
       : `pattern #${entry.id}`;
     setStatus(`Loaded ${label}.`);
+  },
+  onRestored: async () => {
+    persistTotalScore(0);
+    await syncTotalScoreFromArchive();
+    setStatus("Patterns restored from recovery code.");
   },
   onError: (message) => setStatus(message, true),
 });

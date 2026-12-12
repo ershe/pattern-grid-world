@@ -1,5 +1,16 @@
 const express = require("express");
-const { DEFAULT_LIST_LIMIT, listStates, createState } = require("./db");
+const {
+  DEFAULT_LIST_LIMIT,
+  listStates,
+  createState,
+  setRecoveryHash,
+  findUserByRecoveryHash,
+} = require("./db");
+const {
+  generateRecoveryCode,
+  hashRecoveryCode,
+  setSessionCookie,
+} = require("./session");
 
 const MIN_GRID_SIDE = 4;
 const MAX_GRID_SIDE = 16;
@@ -117,7 +128,7 @@ function createStatesRouter({ db, getNow = () => new Date() }) {
     try {
       const requestedLimit = Number(req.query?.limit);
       const limit = Number.isInteger(requestedLimit) ? requestedLimit : DEFAULT_LIST_LIMIT;
-      const rows = await listStates(db, limit);
+      const rows = await listStates(db, req.userId, limit);
       res.json({ states: rows });
     } catch (err) {
       next(err);
@@ -154,7 +165,7 @@ function createStatesRouter({ db, getNow = () => new Date() }) {
         return;
       }
 
-      const result = await createState(db, {
+      const result = await createState(db, req.userId, {
         state,
         dateCreated,
         achievement: verifiedAchievement,
@@ -171,10 +182,116 @@ function createStatesRouter({ db, getNow = () => new Date() }) {
   return router;
 }
 
+const RESTORE_WINDOW_MS = 60_000;
+const RESTORE_MAX_ATTEMPTS = 5;
+const RESTORE_MAX_TRACKED_IPS = 1000;
+
+/**
+ * Creates a bounded in-memory sliding-window rate limiter keyed by client IP.
+ * @param {() => number} getNowMs
+ * @returns {(ip: string) => boolean}
+ */
+function createRestoreRateLimiter(getNowMs) {
+  /** @type {Map<string, number[]>} */
+  const attemptsByIp = new Map();
+
+  return (ip) => {
+    const now = getNowMs();
+    const cutoff = now - RESTORE_WINDOW_MS;
+
+    for (const [key, timestamps] of attemptsByIp) {
+      const recent = timestamps.filter((ts) => ts > cutoff);
+      if (recent.length === 0) {
+        attemptsByIp.delete(key);
+      } else {
+        attemptsByIp.set(key, recent);
+      }
+    }
+
+    const existing = attemptsByIp.get(ip) || [];
+    if (existing.length >= RESTORE_MAX_ATTEMPTS) {
+      return false;
+    }
+
+    if (!attemptsByIp.has(ip) && attemptsByIp.size >= RESTORE_MAX_TRACKED_IPS) {
+      const oldestKey = attemptsByIp.keys().next().value;
+      if (oldestKey !== undefined) {
+        attemptsByIp.delete(oldestKey);
+      }
+    }
+
+    existing.push(now);
+    attemptsByIp.set(ip, existing);
+    return true;
+  };
+}
+
+/**
+ * Extracts a best-effort client IP from the request.
+ * @param {import("express").Request} req
+ * @returns {string}
+ */
+function getClientIp(req) {
+  const forwarded = String(req.headers["x-forwarded-for"] || "")
+    .split(",")[0]
+    .trim();
+  return forwarded || req.ip || "unknown";
+}
+
+/**
+ * Creates the API router for session recovery and sync.
+ * @param {{ db: import("@neondatabase/serverless").NeonQueryFunction<false, false>, getNow?: () => Date }} deps
+ * @returns {express.Router}
+ */
+function createSessionRouter({ db, getNow = () => new Date() }) {
+  const router = express.Router();
+  const allowRestoreAttempt = createRestoreRateLimiter(() => getNow().getTime());
+
+  router.post("/recovery-code", async (req, res, next) => {
+    try {
+      const code = generateRecoveryCode();
+      const hash = hashRecoveryCode(code);
+      await setRecoveryHash(db, req.userId, hash);
+      res.status(201).json({ recoveryCode: code });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post("/restore", express.json(), async (req, res, next) => {
+    if (!allowRestoreAttempt(getClientIp(req))) {
+      res.status(429).json({ error: "Too many restore attempts. Please try again later." });
+      return;
+    }
+
+    const hash = hashRecoveryCode(req.body?.recoveryCode);
+    if (!hash) {
+      res.status(400).json({ error: "Invalid recovery code format." });
+      return;
+    }
+
+    try {
+      const restoredUserId = await findUserByRecoveryHash(db, hash);
+      if (!restoredUserId) {
+        res.status(404).json({ error: "Recovery code not found." });
+        return;
+      }
+
+      setSessionCookie(res, restoredUserId);
+      res.status(200).json({ restored: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}
+
 module.exports = {
   MIN_GRID_SIDE,
   MAX_GRID_SIDE,
   ALLOWED_GRID_SIDES,
   validateStatePayload,
   createStatesRouter,
+  createSessionRouter,
 };

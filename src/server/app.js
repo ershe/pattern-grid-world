@@ -1,7 +1,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const express = require("express");
-const { createStatesRouter } = require("./routes");
+const { createStatesRouter, createSessionRouter } = require("./routes");
+const { sessionMiddleware } = require("./session");
 
 const DIST_DIR = path.resolve(__dirname, "../../dist");
 const CLIENT_DIR = path.resolve(__dirname, "../client");
@@ -23,7 +24,9 @@ function createApp({
   const app = express();
 
   app.use(express.static(publicDir));
+  app.use("/api", sessionMiddleware);
   app.use("/api/states", createStatesRouter({ db, getNow }));
+  app.use("/api/session", createSessionRouter({ db, getNow }));
 
   // Keep error responses generic so internal paths or stack traces never leak to clients.
   app.use((err, _req, res, _next) => {
