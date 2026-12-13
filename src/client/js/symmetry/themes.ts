@@ -208,8 +208,8 @@ export const NORSE_THEMES: Readonly<Record<NorseThemeKey, NorseThemeSpec>> = {
   // Level 3a: 5+ cell Bifröst Bridge
   bifrost1: {
     name: "Bifröst — Ásgarðr (Aurelia Gold)",
-    hue: 48,
-    saturation: 92,
+    hue: 38,
+    saturation: 90,
     lightness: 54,
     glowAlpha: 0.85,
   },
@@ -221,10 +221,10 @@ export const NORSE_THEMES: Readonly<Record<NorseThemeKey, NorseThemeSpec>> = {
     glowAlpha: 0.85,
   },
   bifrost3: {
-    name: "Bifröst — Álfheimr (Seiðr Magenta)",
-    hue: 292,
-    saturation: 84,
-    lightness: 68,
+    name: "Bifröst — Álfheimr (Astral Violet)",
+    hue: 264,
+    saturation: 82,
+    lightness: 64,
     glowAlpha: 0.85,
   },
   bifrost4: {

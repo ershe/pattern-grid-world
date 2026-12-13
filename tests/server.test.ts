@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 process.env.SESSION_SECRET = "0".repeat(64);
 
 import { createApp } from "../src/server/app.ts";
-import { openDatabase, type DbClient } from "../src/server/db.ts";
+import { backfillDiodeVectors, openDatabase, type DbClient } from "../src/server/db.ts";
 import { normalizeNickname, validateNickname } from "../src/server/nickname.ts";
 import { validateStatePayload } from "../src/server/routes.ts";
 import {
@@ -30,6 +30,7 @@ interface InMemoryRow {
   triggers: number | null;
   points: number | null;
   grid_size: number | null;
+  diode_vectors: unknown;
 }
 
 interface InMemoryUser {
@@ -40,15 +41,29 @@ interface InMemoryUser {
 /**
  * In-memory query stub matching Neon's `sql.query(text, params)` interface for tests.
  */
-function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser> } {
+function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser>; rows: InMemoryRow[] } {
   const rows: InMemoryRow[] = [];
   const users = new Map<string, InMemoryUser>();
   let nextId = 1;
 
   return {
     users,
+    rows,
     async query(sql: string, params: unknown[] = []) {
       const trimmed = sql.trim();
+      if (trimmed.startsWith("SELECT id, state FROM statetb WHERE diode_vectors IS NULL")) {
+        return rows
+          .filter((row) => row.diode_vectors === null)
+          .map((row) => ({ id: row.id, state: row.state }));
+      }
+      if (trimmed.startsWith("UPDATE statetb SET diode_vectors")) {
+        const [id, vectorsJson] = params as [number, string];
+        const target = rows.find((row) => row.id === id);
+        if (target) {
+          target.diode_vectors = JSON.parse(vectorsJson);
+        }
+        return [];
+      }
       if (trimmed.startsWith("SELECT id, state")) {
         const [userId, limit] = params as [string, number];
         return rows
@@ -65,17 +80,27 @@ function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser> }
           : [];
       }
       if (trimmed.startsWith("INSERT INTO statetb")) {
-        const [userId, state, dateCreated, achievement, durationMs, triggers, points, gridSize] =
-          params as [
-            string,
-            string,
-            string,
-            string | null,
-            number | null,
-            number | null,
-            number | null,
-            number | null,
-          ];
+        const [
+          userId,
+          state,
+          dateCreated,
+          achievement,
+          durationMs,
+          triggers,
+          points,
+          gridSize,
+          diodeVectorsJson,
+        ] = params as [
+          string,
+          string,
+          string,
+          string | null,
+          number | null,
+          number | null,
+          number | null,
+          number | null,
+          string | null,
+        ];
         const row: InMemoryRow = {
           id: nextId++,
           user_id: userId,
@@ -86,6 +111,7 @@ function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser> }
           triggers,
           points,
           grid_size: gridSize,
+          diode_vectors: diodeVectorsJson ? JSON.parse(diodeVectorsJson) : null,
         };
         rows.push(row);
         return [{ id: row.id }];
@@ -221,7 +247,7 @@ function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser> }
       }
       throw new Error(`Unsupported test SQL: ${sql}`);
     },
-  } as unknown as DbClient & { users: Map<string, InMemoryUser> };
+  } as unknown as DbClient & { users: Map<string, InMemoryUser>; rows: InMemoryRow[] };
 }
 
 describe("openDatabase", () => {
@@ -1044,5 +1070,62 @@ describe("API integration (/api/leaderboard)", () => {
 
     const statesRes = await fetch(`${baseUrl}/api/states`, { headers: { Cookie: cookie } });
     expect(((await statesRes.json()) as { states: unknown[] }).states.length).toBe(1);
+  });
+
+  it("calculates and saves diode_vectors for new patterns and backfills existing rows", async () => {
+    const postRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: VALID_STATE }),
+    });
+    expect(postRes.status).toBe(201);
+    const cookie = postRes.headers.get("set-cookie")?.split(";")[0] ?? "";
+
+    const listRes = await fetch(`${baseUrl}/api/states`, { headers: { Cookie: cookie } });
+    const listBody = (await listRes.json()) as {
+      states: Array<{ diode_vectors: Array<{ dx: number; dy: number } | null> }>;
+    };
+    expect(listBody.states[0].diode_vectors).toHaveLength(16);
+    expect(listBody.states[0].diode_vectors[0]).toBeNull();
+    expect(listBody.states[0].diode_vectors[1]).toEqual({ dx: -1, dy: -1 });
+    expect(listBody.states[0].diode_vectors[2]).toEqual({ dx: 1, dy: -1 });
+    expect(listBody.states[0].diode_vectors[3]).toEqual({ dx: 1, dy: 1 });
+    expect(listBody.states[0].diode_vectors[4]).toEqual({ dx: -1, dy: 1 });
+
+    // Simulate a legacy row saved without diode_vectors and verify backfillDiodeVectors populates it.
+    (db as DbClient & { rows: InMemoryRow[] }).rows.push({
+      id: 999,
+      user_id: "legacy",
+      state: "3 1 0 2 1 3 4 0 0 0 0 0 0 0 0 0",
+      date_created: "2026-01-01 00:00:00",
+      achievement: null,
+      duration_ms: null,
+      triggers: null,
+      points: null,
+      grid_size: 4,
+      diode_vectors: null,
+    });
+
+    const updatedCount = await backfillDiodeVectors(db);
+    expect(updatedCount).toBe(1);
+    const legacyRow = (db as DbClient & { rows: InMemoryRow[] }).rows.find((r) => r.id === 999);
+    expect(legacyRow?.diode_vectors).toEqual([
+      { dx: 1, dy: 1 },
+      { dx: -1, dy: -1 },
+      null,
+      { dx: 1, dy: -1 },
+      { dx: -1, dy: -1 },
+      { dx: 1, dy: 1 },
+      { dx: -1, dy: 1 },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 });

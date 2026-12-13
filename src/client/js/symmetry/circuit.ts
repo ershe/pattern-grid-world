@@ -1,4 +1,11 @@
-import { DIODE_VECTORS, EDGE_TOUCHES, NORSE_THEMES, type NorseThemeKey, type NorseThemeSpec } from "./themes.ts";
+import {
+  DIODE_VECTORS,
+  EDGE_TOUCHES,
+  NORSE_THEMES,
+  type DiodeVector,
+  type NorseThemeKey,
+  type NorseThemeSpec,
+} from "./themes.ts";
 import type { ActiveCellState, Direction, SynergyCellTheme } from "./types.ts";
 
 interface AdjacencyLink {
@@ -12,6 +19,7 @@ interface ClusterMetadata {
   readonly hasAllFour: boolean;
   readonly isBalanced: boolean;
   readonly totalVoid: number;
+  readonly orientationMask: number;
 }
 
 export interface GridCircuitResult {
@@ -21,10 +29,19 @@ export interface GridCircuitResult {
   readonly colLoads: number[];
   readonly globalHueOffset: number;
   readonly circuitMode: string;
+  readonly globalOrientationMask: number;
+  readonly globalOrientationCount: number;
 }
 
 function isActiveState(state: number): state is ActiveCellState {
   return state >= 1 && state <= 4;
+}
+
+/**
+ * Computes the per-cell directional diode vector sequence for a pattern state array.
+ */
+export function calculateDiodeVectors(states: readonly number[]): Array<DiodeVector | null> {
+  return states.map((state) => (isActiveState(state) ? DIODE_VECTORS[state] : null));
 }
 
 /**
@@ -142,11 +159,16 @@ function computeClusterMetadata(
 
     const hasNorth = orientations.has(1) || orientations.has(2);
     const hasSouth = orientations.has(3) || orientations.has(4);
+    let orientationMask = 0;
+    for (const o of orientations) {
+      orientationMask |= 1 << (o - 1);
+    }
     const meta: ClusterMetadata = {
       size: members.length,
       hasAllFour: orientations.size === 4,
       isBalanced: hasNorth && hasSouth,
       totalVoid,
+      orientationMask,
     };
 
     for (const member of members) {
@@ -169,6 +191,7 @@ export function computeGridCircuit(states: readonly number[], cols: number): Gri
   let netDx = 0;
   let netDy = 0;
   let weightedSum = 0;
+  let globalOrientationMask = 0;
 
   for (let i = 0; i < states.length; i++) {
     const state = states[i];
@@ -176,6 +199,7 @@ export function computeGridCircuit(states: readonly number[], cols: number): Gri
     const vec = DIODE_VECTORS[state];
 
     activeCount++;
+    globalOrientationMask |= 1 << (state - 1);
     netDx += vec.dx;
     netDy += vec.dy;
     weightedSum += state * ((i % cols) + 1);
@@ -183,9 +207,16 @@ export function computeGridCircuit(states: readonly number[], cols: number): Gri
     colLoads[i % cols]++;
   }
 
+  let globalOrientationCount = 0;
+  for (let bit = 0; bit < 4; bit++) {
+    if ((globalOrientationMask & (1 << bit)) !== 0) {
+      globalOrientationCount++;
+    }
+  }
+
   const density = states.length > 0 ? activeCount / states.length : 0;
   const signature = activeCount * 17 + netDx * 11 + netDy * 13 + weightedSum * 3;
-  const globalHueOffset = (((signature % 60) + 60) % 60) - 30;
+  const globalHueOffset = (((signature % 30) + 30) % 30) - 15;
 
   let circuitMode = "Niflheim Low-Current";
   if (density >= 0.5) {
@@ -203,6 +234,8 @@ export function computeGridCircuit(states: readonly number[], cols: number): Gri
     colLoads,
     globalHueOffset,
     circuitMode,
+    globalOrientationMask,
+    globalOrientationCount,
   };
 }
 
@@ -226,6 +259,53 @@ function resolvePairTheme(
   if (topState === 4 && bottomState === 1) return NORSE_THEMES.skoll;
   if (topState === 3 && bottomState === 2) return NORSE_THEMES.hati;
   return clusterVoid >= 5 ? NORSE_THEMES.jormungandrDeep : NORSE_THEMES.jormungandr;
+}
+
+interface StepLadderSpec {
+  readonly name: string;
+  readonly baseHue: number;
+}
+
+// Single-hue step-ladder palettes for 2-orientation weaves so connected triangles
+// share one unified hue and progress through a crisp lightness/saturation ladder.
+const HARMONIC_LADDER_SPECS: Readonly<Record<number, StepLadderSpec>> = {
+  // {1, 3} diagonal weave (mask 0b0101 = 5)
+  5: { name: "Bifröst — Glacier Ladder", baseHue: 204 },
+  // {2, 4} diagonal weave (mask 0b1010 = 10)
+  10: { name: "Bifröst — Aurora Ladder", baseHue: 168 },
+  // {1, 2} north arch (mask 0b0011 = 3)
+  3: { name: "Bifröst — Frost Ladder", baseHue: 196 },
+  // {3, 4} south arch (mask 0b1100 = 12)
+  12: { name: "Bifröst — Astral Ladder", baseHue: 244 },
+  // {1, 4} west arch (mask 0b1001 = 9)
+  9: { name: "Bifröst — Fjord Ladder", baseHue: 184 },
+  // {2, 3} east arch (mask 0b0110 = 6)
+  6: { name: "Bifröst — Ember Ladder", baseHue: 28 },
+};
+
+function modulateStepLadder(
+  spec: StepLadderSpec,
+  idx: number,
+  cols: number,
+  totalCells: number,
+  circuit: GridCircuitResult,
+): SynergyCellTheme {
+  const rows = Math.max(1, Math.ceil(totalCells / cols));
+  const row = Math.floor(idx / cols);
+  const col = idx % cols;
+  const maxStep = Math.max(1, rows - 1 + (cols - 1));
+  const progress = (row + col) / maxStep;
+
+  const hue = (spec.baseHue + circuit.globalHueOffset + 360) % 360;
+  const lightness = Math.round(34 + progress * 38);
+  const saturation = Math.round(92 - progress * 20);
+  const glowAlpha = (0.58 + progress * 0.34).toFixed(2);
+
+  return {
+    name: `${spec.name} · ${circuit.circuitMode}`,
+    color: `hsl(${hue}, ${saturation}%, ${lightness}%)`,
+    glow: `hsla(${hue}, ${saturation}%, ${lightness}%, ${glowAlpha})`,
+  };
 }
 
 function resolveBaseTheme(
@@ -266,7 +346,7 @@ function modulateWithCircuit(
   const col = idx % cols;
   const busPeers = Math.max(0, circuit.rowLoads[row] - 1) + Math.max(0, circuit.colLoads[col] - 1);
 
-  const hue = (baseTheme.hue + circuit.globalHueOffset + busPeers * 4 + 360) % 360;
+  const hue = (baseTheme.hue + circuit.globalHueOffset + Math.min(busPeers * 2, 12) + 360) % 360;
   const saturation = Math.min(96, Math.max(22, baseTheme.saturation + Math.min(busPeers * 3, 18)));
   const lightnessOffset = circuit.density >= 0.5 ? 4 : -2;
   const lightness = Math.min(78, Math.max(36, baseTheme.lightness + lightnessOffset));
@@ -292,8 +372,27 @@ export function evaluateGridSynergy(
   const clusterMeta = computeClusterMetadata(states, connections, voidCounts);
   const circuit = computeGridCircuit(states, cols);
 
+  const isGlobalTwoStateWeave =
+    circuit.activeCount >= 5 && circuit.globalOrientationCount === 2;
+  const globalLadderSpec = isGlobalTwoStateWeave
+    ? HARMONIC_LADDER_SPECS[circuit.globalOrientationMask]
+    : undefined;
+
   return states.map((state, idx) => {
-    const baseTheme = resolveBaseTheme(state, connections[idx], voidCounts[idx], clusterMeta[idx]);
+    if (!isActiveState(state)) return null;
+    if (globalLadderSpec) {
+      return modulateStepLadder(globalLadderSpec, idx, cols, states.length, circuit);
+    }
+
+    const cluster = clusterMeta[idx];
+    if (cluster && cluster.size >= 5 && !cluster.hasAllFour) {
+      const clusterLadderSpec = HARMONIC_LADDER_SPECS[cluster.orientationMask];
+      if (clusterLadderSpec) {
+        return modulateStepLadder(clusterLadderSpec, idx, cols, states.length, circuit);
+      }
+    }
+
+    const baseTheme = resolveBaseTheme(state, connections[idx], voidCounts[idx], cluster);
     if (!baseTheme) return null;
     return modulateWithCircuit(baseTheme, idx, cols, circuit);
   });

@@ -1,5 +1,6 @@
 import express, { type Request, type Router } from "express";
 import {
+  calculateDiodeVectors,
   calculateSymmetryPoints,
   detectGridCohesion,
   isOddGridAllowedForSymmetry,
@@ -204,6 +205,7 @@ export function createStatesRouter({ db, getNow = () => new Date() }: RouterDeps
         return;
       }
 
+      const diodeVectors = calculateDiodeVectors(tokens);
       const result = await createState(db, (req as AuthenticatedRequest).userId, {
         state,
         dateCreated,
@@ -212,6 +214,7 @@ export function createStatesRouter({ db, getNow = () => new Date() }: RouterDeps
         triggers,
         points: verifiedPoints,
         gridSize: side,
+        diodeVectors,
       });
       res.status(201).json({ message: "Pattern saved", id: result.id });
     } catch (err) {

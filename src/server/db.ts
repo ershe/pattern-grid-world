@@ -1,4 +1,5 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+import { calculateDiodeVectors, type DiodeVector } from "../client/js/symmetry/index.ts";
 
 export type DbClient = Pick<NeonQueryFunction<false, false>, "query">;
 
@@ -10,6 +11,7 @@ export interface StateRow {
   duration_ms: number | null;
   triggers: number | null;
   points: number | null;
+  diode_vectors: Array<DiodeVector | null> | null;
 }
 
 export interface CreateStateInput {
@@ -20,6 +22,7 @@ export interface CreateStateInput {
   triggers?: number | null;
   points?: number | null;
   gridSize?: number | null;
+  diodeVectors?: Array<DiodeVector | null> | null;
 }
 
 export interface PointsLeaderboardRow {
@@ -44,7 +47,8 @@ const CREATE_STATE_TABLE_SQL = `
     duration_ms INTEGER,
     triggers INTEGER,
     points INTEGER,
-    grid_size INTEGER
+    grid_size INTEGER,
+    diode_vectors JSONB
   )
 `;
 
@@ -84,11 +88,15 @@ export const DEFAULT_LEADERBOARD_LIMIT = 50;
 export const MAX_LEADERBOARD_LIMIT = 50;
 
 const SELECT_ALL_STATES_SQL =
-  "SELECT id, state, date_created, achievement, duration_ms, triggers, points FROM statetb WHERE user_id = $1 ORDER BY id DESC LIMIT $2";
+  "SELECT id, state, date_created, achievement, duration_ms, triggers, points, diode_vectors FROM statetb WHERE user_id = $1 ORDER BY id DESC LIMIT $2";
 const SELECT_ACHIEVED_STATE_SQL =
   "SELECT 1 FROM statetb WHERE user_id = $1 AND state = $2 AND achievement IS NOT NULL LIMIT 1";
 const INSERT_STATE_SQL =
-  "INSERT INTO statetb (user_id, state, date_created, achievement, duration_ms, triggers, points, grid_size) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id";
+  "INSERT INTO statetb (user_id, state, date_created, achievement, duration_ms, triggers, points, grid_size, diode_vectors) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb) RETURNING id";
+const SELECT_MISSING_DIODE_VECTORS_SQL =
+  "SELECT id, state FROM statetb WHERE diode_vectors IS NULL";
+const UPDATE_DIODE_VECTORS_SQL =
+  "UPDATE statetb SET diode_vectors = $2::jsonb WHERE id = $1";
 const SELECT_POINTS_LEADERBOARD_SQL = `
   SELECT
     u.nickname,
@@ -165,6 +173,7 @@ const OPTIONAL_COLUMNS = [
   { name: "points", definition: "INTEGER" },
   // Historical rows created before this migration have grid_size = NULL and are excluded from the Speed leaderboard unless backfilled.
   { name: "grid_size", definition: "INTEGER" },
+  { name: "diode_vectors", definition: "JSONB" },
 ] as const;
 
 /**
@@ -201,6 +210,29 @@ export async function initSchema(db: DbClient): Promise<void> {
   await db.query(CREATE_USER_INDEX_SQL);
   await db.query(CREATE_USER_POINTS_INDEX_SQL);
   await db.query(CREATE_SPEED_INDEX_SQL);
+  await backfillDiodeVectors(db);
+}
+
+/**
+ * Calculates and stores diode_vectors for any saved rows where diode_vectors is NULL.
+ */
+export async function backfillDiodeVectors(db: DbClient): Promise<number> {
+  const rows = (await db.query(SELECT_MISSING_DIODE_VECTORS_SQL)) as Array<{
+    id: number;
+    state: string;
+  }>;
+
+  for (const row of rows) {
+    const tokens = row.state
+      .trim()
+      .split(/\s+/)
+      .filter((token) => token.length > 0)
+      .map(Number);
+    const vectors = calculateDiodeVectors(tokens);
+    await db.query(UPDATE_DIODE_VECTORS_SQL, [row.id, JSON.stringify(vectors)]);
+  }
+
+  return rows.length;
 }
 
 /**
@@ -244,8 +276,18 @@ export async function createState(
     triggers = null,
     points = null,
     gridSize = null,
+    diodeVectors = null,
   }: CreateStateInput,
 ): Promise<{ id: number }> {
+  const resolvedVectors =
+    diodeVectors ??
+    calculateDiodeVectors(
+      state
+        .trim()
+        .split(/\s+/)
+        .filter((token) => token.length > 0)
+        .map(Number),
+    );
   const rows = (await db.query(INSERT_STATE_SQL, [
     userId,
     state,
@@ -255,6 +297,7 @@ export async function createState(
     triggers,
     points,
     gridSize,
+    JSON.stringify(resolvedVectors),
   ])) as Array<{ id: number }>;
   return { id: rows[0].id };
 }

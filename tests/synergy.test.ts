@@ -87,6 +87,33 @@ describe("evaluateGridSynergy", () => {
     expect(bridge[0]?.name).toMatch(/Bifröst/);
     expect(crown[0]?.color).not.toBe(bridge[0]?.color);
   });
+
+  it("applies a single-hue step-ladder gradient to connected 2-orientation weaves like 3 1 3 1 / 1 3 1 3", () => {
+    const weave = [
+      3, 1, 3, 1,
+      1, 3, 1, 3,
+      3, 1, 3, 1,
+      1, 3, 1, 3,
+    ];
+    const themes = evaluateGridSynergy(weave, 4);
+    const parseHsl = (hsl: string | undefined): { hue: number; sat: number; light: number } => {
+      const match = hsl?.match(/^hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)$/);
+      if (!match) throw new Error(`Expected hsl() string, got ${hsl}`);
+      return { hue: Number(match[1]), sat: Number(match[2]), light: Number(match[3]) };
+    };
+
+    const parsed = themes.map((t) => parseHsl(t?.color));
+    const uniqueHues = new Set(parsed.map((c) => c.hue));
+    expect(uniqueHues.size).toBe(1);
+
+    // Lightness climbs cleanly across diagonal ladder rungs from (0,0) to (3,3)
+    expect(parsed[0].light).toBeLessThan(parsed[1].light);
+    expect(parsed[1].light).toBeLessThan(parsed[2].light);
+    expect(parsed[2].light).toBeLessThan(parsed[3].light);
+    expect(parsed[3].light).toBeLessThan(parsed[7].light);
+    expect(parsed[7].light).toBeLessThan(parsed[11].light);
+    expect(parsed[11].light).toBeLessThan(parsed[15].light);
+  });
 });
 
 describe("detectGridCohesion", () => {

@@ -34,5 +34,10 @@ export { detectGridCohesion } from "./detector.ts";
 export { generateSymmetricGrid } from "./generator.ts";
 export { EDGE_TOUCHES, DIODE_VECTORS, OPPOSITE_DIR, NORSE_THEMES } from "./themes.ts";
 export type { DiodeVector, EdgeTouch, NorseThemeKey, NorseThemeSpec } from "./themes.ts";
-export { countNegativeSpace, computeGridCircuit, evaluateGridSynergy } from "./circuit.ts";
+export {
+  calculateDiodeVectors,
+  countNegativeSpace,
+  computeGridCircuit,
+  evaluateGridSynergy,
+} from "./circuit.ts";
 export type { GridCircuitResult } from "./circuit.ts";
