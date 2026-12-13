@@ -1,4 +1,10 @@
-import type { ActiveCellState, CellState, PointSymmetryKind, TransformCode } from "./types.ts";
+import type {
+  ActiveCellState,
+  CellState,
+  PointSymmetryKind,
+  SymmetryKind,
+  TransformCode,
+} from "./types.ts";
 
 // Canonical cell states: 1 = TL, 2 = TR, 3 = BR, 4 = BL.
 export const CELL_STATES: readonly ActiveCellState[] = [1, 2, 3, 4] as const;
@@ -139,6 +145,26 @@ export const SYMMETRY_SPECS: Readonly<Record<PointSymmetryKind, SymmetrySpec>> =
     inDomain: (r, c, n) => r + c <= n - 1,
   },
 };
+
+export const TRACKED_SYMMETRIES: readonly SymmetryKind[] = [
+  ...(Object.keys(SYMMETRY_SPECS) as PointSymmetryKind[]),
+  "Mosaic Tessellation",
+] as const;
+
+/**
+ * Type guard checking whether a string is one of the canonical tracked symmetry names.
+ */
+export function isTrackedSymmetry(kind: string): kind is SymmetryKind {
+  return (TRACKED_SYMMETRIES as readonly string[]).includes(kind);
+}
+
+/**
+ * Returns true when an odd N×N grid can mathematically satisfy the given symmetry.
+ */
+export function isOddGridAllowedForSymmetry(kind: SymmetryKind): boolean {
+  if (kind === "Mosaic Tessellation") return false;
+  return SYMMETRY_SPECS[kind].allowOdd;
+}
 
 /**
  * Checks whether a square N×N grid is invariant under an atomic D4 transform.

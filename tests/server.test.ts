@@ -29,6 +29,7 @@ interface InMemoryRow {
   duration_ms: number | null;
   triggers: number | null;
   points: number | null;
+  grid_size: number | null;
 }
 
 interface InMemoryUser {
@@ -64,15 +65,17 @@ function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser> }
           : [];
       }
       if (trimmed.startsWith("INSERT INTO statetb")) {
-        const [userId, state, dateCreated, achievement, durationMs, triggers, points] = params as [
-          string,
-          string,
-          string,
-          string | null,
-          number | null,
-          number | null,
-          number | null,
-        ];
+        const [userId, state, dateCreated, achievement, durationMs, triggers, points, gridSize] =
+          params as [
+            string,
+            string,
+            string,
+            string | null,
+            number | null,
+            number | null,
+            number | null,
+            number | null,
+          ];
         const row: InMemoryRow = {
           id: nextId++,
           user_id: userId,
@@ -82,6 +85,7 @@ function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser> }
           duration_ms: durationMs,
           triggers,
           points,
+          grid_size: gridSize,
         };
         rows.push(row);
         return [{ id: row.id }];
@@ -133,6 +137,87 @@ function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser> }
           }
         }
         return [];
+      }
+      if (trimmed.includes("ORDER BY total_score DESC") || trimmed.includes("ORDER BY pattern_count DESC")) {
+        const [limit] = params as [number];
+        const byPoints = trimmed.includes("ORDER BY total_score DESC");
+        const agg = new Map<string, { nickname: string; total_score: number; pattern_count: number }>();
+        for (const row of rows) {
+          const user = users.get(row.user_id);
+          if (!user?.nickname) continue;
+          const current = agg.get(row.user_id) ?? {
+            nickname: user.nickname,
+            total_score: 0,
+            pattern_count: 0,
+          };
+          current.total_score += row.points ?? 0;
+          current.pattern_count += 1;
+          agg.set(row.user_id, current);
+        }
+        return Array.from(agg.values())
+          .sort((a, b) => {
+            if (byPoints) {
+              if (b.total_score !== a.total_score) return b.total_score - a.total_score;
+              if (b.pattern_count !== a.pattern_count) return b.pattern_count - a.pattern_count;
+            } else {
+              if (b.pattern_count !== a.pattern_count) return b.pattern_count - a.pattern_count;
+              if (b.total_score !== a.total_score) return b.total_score - a.total_score;
+            }
+            return a.nickname.localeCompare(b.nickname);
+          })
+          .slice(0, limit);
+      }
+      if (trimmed.startsWith("WITH ranked AS")) {
+        const [pattern, gridSize, limit] = params as [string, number, number];
+        const minTriggers = gridSize * gridSize;
+        const bestByUser = new Map<
+          string,
+          { nickname: string; duration_ms: number; triggers: number; points: number | null; id: number }
+        >();
+        for (const row of rows) {
+          const user = users.get(row.user_id);
+          if (!user?.nickname) continue;
+          if (
+            row.achievement !== pattern ||
+            row.grid_size !== gridSize ||
+            row.duration_ms === null ||
+            row.duration_ms <= 0 ||
+            row.triggers === null ||
+            row.triggers < minTriggers
+          ) {
+            continue;
+          }
+          const existing = bestByUser.get(row.user_id);
+          if (
+            !existing ||
+            row.duration_ms < existing.duration_ms ||
+            (row.duration_ms === existing.duration_ms && row.triggers < existing.triggers) ||
+            (row.duration_ms === existing.duration_ms &&
+              row.triggers === existing.triggers &&
+              row.id < existing.id)
+          ) {
+            bestByUser.set(row.user_id, {
+              nickname: user.nickname,
+              duration_ms: row.duration_ms,
+              triggers: row.triggers,
+              points: row.points,
+              id: row.id,
+            });
+          }
+        }
+        return Array.from(bestByUser.values())
+          .sort((a, b) => {
+            if (a.duration_ms !== b.duration_ms) return a.duration_ms - b.duration_ms;
+            if (a.triggers !== b.triggers) return a.triggers - b.triggers;
+            return a.nickname.localeCompare(b.nickname);
+          })
+          .slice(0, limit)
+          .map(({ nickname, duration_ms, triggers, points }) => ({
+            nickname,
+            duration_ms,
+            triggers,
+            points,
+          }));
       }
       throw new Error(`Unsupported test SQL: ${sql}`);
     },
@@ -458,6 +543,8 @@ describe("API user isolation and recovery flow", () => {
       body: JSON.stringify({
         state: PINWHEEL_STATE,
         achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 15000,
+        triggers: 20,
         points: 350,
       }),
     });
@@ -470,6 +557,8 @@ describe("API user isolation and recovery flow", () => {
       body: JSON.stringify({
         state: PINWHEEL_STATE,
         achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 14000,
+        triggers: 18,
         points: 350,
       }),
     });
@@ -670,5 +759,290 @@ describe("API nickname endpoints (/api/session/nickname)", () => {
       body: JSON.stringify({ nickname: "Player11" }),
     });
     expect(limitedRes.status).toBe(429);
+  });
+});
+
+describe("API integration (/api/leaderboard)", () => {
+  let db: DbClient;
+  let server: Server;
+  let baseUrl: string;
+
+  // Alternate 4×4 winning states for 4-Fold Pinwheel Symmetry and Quad-Axis Mandala.
+  const PINWHEEL_STATE_ALT = "2 2 2 3 1 2 3 3 1 1 4 3 1 4 4 4";
+  const MANDALA_STATE = "1 2 1 2 4 1 2 3 1 4 3 2 4 3 4 3";
+  const VERTICAL_STATE = "1 0 0 2 3 1 2 4 0 3 4 0 2 4 3 1";
+
+  beforeEach(async () => {
+    db = createInMemoryNeonDb();
+    const app = createApp({ db, getNow: () => FIXED_DATE });
+
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, () => {
+        const { port } = server.address() as AddressInfo;
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  });
+
+  afterEach(async () => {
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  async function registerPlayer(nickname: string | null): Promise<string> {
+    const res = await fetch(`${baseUrl}/api/states`);
+    const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0];
+    if (nickname !== null) {
+      const nickRes = await fetch(`${baseUrl}/api/session/nickname`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ nickname }),
+      });
+      expect(nickRes.status).toBe(200);
+    }
+    return cookie;
+  }
+
+  it("serves public leaderboard without Set-Cookie and includes public Cache-Control", async () => {
+    const res = await fetch(`${baseUrl}/api/leaderboard`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(res.headers.get("cache-control")).toBe(
+      "public, max-age=30, s-maxage=30, stale-while-revalidate=60",
+    );
+    expect(await res.json()).toEqual({ board: "points", leaderboard: [] });
+  });
+
+  it("ranks opted-in players on points and total boards and excludes anonymous players", async () => {
+    const aliceCookie = await registerPlayer("Alice");
+    const bobCookie = await registerPlayer("Bob");
+    const anonCookie = await registerPlayer(null);
+
+    // Alice: 1 Mandala win (400 pts, 1 pattern)
+    const aliceRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+      body: JSON.stringify({
+        state: MANDALA_STATE,
+        achievement: "Quad-Axis Mandala",
+        duration_ms: 9000,
+        triggers: 20,
+      }),
+    });
+    expect(aliceRes.status).toBe(201);
+
+    // Bob: 1 Pinwheel win (350 pts) + 1 non-achievement save (0 pts) = 350 pts, 2 patterns
+    await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: bobCookie },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE,
+        achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 8000,
+        triggers: 18,
+      }),
+    });
+    await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: bobCookie },
+      body: JSON.stringify({ state: VALID_STATE }),
+    });
+
+    // Anonymous player: 1 Mandala win (must be excluded)
+    await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: anonCookie },
+      body: JSON.stringify({
+        state: MANDALA_STATE,
+        achievement: "Quad-Axis Mandala",
+        duration_ms: 5000,
+        triggers: 16,
+      }),
+    });
+
+    const pointsRes = await fetch(`${baseUrl}/api/leaderboard?board=points`);
+    expect(pointsRes.status).toBe(200);
+    const pointsText = await pointsRes.text();
+    expect(pointsText).not.toContain("user_id");
+    expect(pointsText).not.toContain("recovery_hash");
+    expect(JSON.parse(pointsText)).toEqual({
+      board: "points",
+      leaderboard: [
+        { nickname: "Alice", total_score: 400, pattern_count: 1 },
+        { nickname: "Bob", total_score: 350, pattern_count: 2 },
+      ],
+    });
+
+    const totalRes = await fetch(`${baseUrl}/api/leaderboard?board=total`);
+    expect(totalRes.status).toBe(200);
+    expect(await totalRes.json()).toEqual({
+      board: "total",
+      leaderboard: [
+        { nickname: "Bob", total_score: 350, pattern_count: 2 },
+        { nickname: "Alice", total_score: 400, pattern_count: 1 },
+      ],
+    });
+  });
+
+  it("deduplicates speed runs per player, orders speed-first, and validates parameters", async () => {
+    const aliceCookie = await registerPlayer("Alice");
+    const bobCookie = await registerPlayer("Bob");
+
+    // Alice has two Pinwheel runs on 4×4; faster run (7500ms) must win over slower run (12000ms)
+    await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE,
+        achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 12000,
+        triggers: 16,
+      }),
+    });
+    await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE_ALT,
+        achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 7500,
+        triggers: 24,
+      }),
+    });
+
+    // Bob has same duration (7500ms) but fewer triggers (18 < 24) -> Bob ranks #1
+    await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: bobCookie },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE,
+        achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 7500,
+        triggers: 18,
+      }),
+    });
+
+    // Alice also has a Vertical Symmetry run that must not appear on the Pinwheel speed board
+    await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: aliceCookie },
+      body: JSON.stringify({
+        state: VERTICAL_STATE,
+        achievement: "Vertical Symmetry",
+        duration_ms: 4000,
+        triggers: 16,
+      }),
+    });
+
+    const speedRes = await fetch(
+      `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=4`,
+    );
+    expect(speedRes.status).toBe(200);
+    expect(await speedRes.json()).toEqual({
+      board: "speed",
+      pattern: "4-Fold Pinwheel Symmetry",
+      gridSize: 4,
+      leaderboard: [
+        { nickname: "Bob", duration_ms: 7500, triggers: 18, points: 350 },
+        { nickname: "Alice", duration_ms: 7500, triggers: 24, points: 350 },
+      ],
+    });
+
+    // Odd gridSize allowed for Diagonal Symmetry, rejected for even-only symmetries
+    const diagOddRes = await fetch(
+      `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("Diagonal Symmetry")}&gridSize=5`,
+    );
+    expect(diagOddRes.status).toBe(200);
+
+    const evenOnlyOddRes = await fetch(
+      `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=5`,
+    );
+    expect(evenOnlyOddRes.status).toBe(400);
+
+    // Invalid board, unknown pattern, out-of-range gridSize
+    expect((await fetch(`${baseUrl}/api/leaderboard?board=invalid`)).status).toBe(400);
+    expect(
+      (await fetch(`${baseUrl}/api/leaderboard?board=speed&pattern=Unknown&gridSize=4`)).status,
+    ).toBe(400);
+    expect(
+      (
+        await fetch(
+          `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=2`,
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await fetch(
+          `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=18`,
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it("removes player from all leaderboards on nickname clear while preserving states, and enforces speed sanity floor", async () => {
+    const cookie = await registerPlayer("Valkyrie");
+
+    // Reject impossible speed metrics on achieved patterns
+    const badTriggersRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE,
+        achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 5000,
+        triggers: 1,
+      }),
+    });
+    expect(badTriggersRes.status).toBe(400);
+
+    const badDurationRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE,
+        achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 0,
+        triggers: 16,
+      }),
+    });
+    expect(badDurationRes.status).toBe(400);
+
+    // Save valid win
+    const okRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        state: PINWHEEL_STATE,
+        achievement: "4-Fold Pinwheel Symmetry",
+        duration_ms: 8200,
+        triggers: 20,
+      }),
+    });
+    expect(okRes.status).toBe(201);
+
+    // Clear nickname -> removed from all three boards, patterns preserved
+    const clearRes = await fetch(`${baseUrl}/api/session/nickname`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ nickname: "" }),
+    });
+    expect(clearRes.status).toBe(200);
+
+    expect(((await (await fetch(`${baseUrl}/api/leaderboard?board=points`)).json()) as { leaderboard: unknown[] }).leaderboard).toEqual([]);
+    expect(((await (await fetch(`${baseUrl}/api/leaderboard?board=total`)).json()) as { leaderboard: unknown[] }).leaderboard).toEqual([]);
+    expect(
+      ((
+        await (
+          await fetch(
+            `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=4`,
+          )
+        ).json()
+      ) as { leaderboard: unknown[] }).leaderboard,
+    ).toEqual([]);
+
+    const statesRes = await fetch(`${baseUrl}/api/states`, { headers: { Cookie: cookie } });
+    expect(((await statesRes.json()) as { states: unknown[] }).states.length).toBe(1);
   });
 });

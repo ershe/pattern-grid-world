@@ -19,6 +19,20 @@ export interface CreateStateInput {
   durationMs?: number | null;
   triggers?: number | null;
   points?: number | null;
+  gridSize?: number | null;
+}
+
+export interface PointsLeaderboardRow {
+  nickname: string;
+  total_score: number;
+  pattern_count: number;
+}
+
+export interface SpeedLeaderboardRow {
+  nickname: string;
+  duration_ms: number;
+  triggers: number;
+  points: number | null;
 }
 
 const CREATE_STATE_TABLE_SQL = `
@@ -29,7 +43,8 @@ const CREATE_STATE_TABLE_SQL = `
     achievement TEXT,
     duration_ms INTEGER,
     triggers INTEGER,
-    points INTEGER
+    points INTEGER,
+    grid_size INTEGER
   )
 `;
 
@@ -53,15 +68,76 @@ const CREATE_USER_INDEX_SQL = `
   ON statetb (user_id, id DESC)
 `;
 
+const CREATE_USER_POINTS_INDEX_SQL = `
+  CREATE INDEX IF NOT EXISTS idx_statetb_user_points
+  ON statetb (user_id, points)
+`;
+
+const CREATE_SPEED_INDEX_SQL = `
+  CREATE INDEX IF NOT EXISTS idx_statetb_speed
+  ON statetb (achievement, grid_size, duration_ms ASC, triggers ASC)
+`;
+
 export const DEFAULT_LIST_LIMIT = 100;
 export const MAX_LIST_LIMIT = 200;
+export const DEFAULT_LEADERBOARD_LIMIT = 50;
+export const MAX_LEADERBOARD_LIMIT = 50;
 
 const SELECT_ALL_STATES_SQL =
   "SELECT id, state, date_created, achievement, duration_ms, triggers, points FROM statetb WHERE user_id = $1 ORDER BY id DESC LIMIT $2";
 const SELECT_ACHIEVED_STATE_SQL =
   "SELECT 1 FROM statetb WHERE user_id = $1 AND state = $2 AND achievement IS NOT NULL LIMIT 1";
 const INSERT_STATE_SQL =
-  "INSERT INTO statetb (user_id, state, date_created, achievement, duration_ms, triggers, points) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id";
+  "INSERT INTO statetb (user_id, state, date_created, achievement, duration_ms, triggers, points, grid_size) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id";
+const SELECT_POINTS_LEADERBOARD_SQL = `
+  SELECT
+    u.nickname,
+    COALESCE(SUM(s.points), 0)::int AS total_score,
+    COUNT(s.id)::int AS pattern_count
+  FROM statetb s
+  INNER JOIN users u ON u.user_id = s.user_id
+  WHERE u.nickname IS NOT NULL
+  GROUP BY u.user_id, u.nickname
+  ORDER BY total_score DESC, pattern_count DESC, u.nickname ASC
+  LIMIT $1
+`;
+const SELECT_MOST_COMPLETED_LEADERBOARD_SQL = `
+  SELECT
+    u.nickname,
+    COALESCE(SUM(s.points), 0)::int AS total_score,
+    COUNT(s.id)::int AS pattern_count
+  FROM statetb s
+  INNER JOIN users u ON u.user_id = s.user_id
+  WHERE u.nickname IS NOT NULL
+  GROUP BY u.user_id, u.nickname
+  ORDER BY pattern_count DESC, total_score DESC, u.nickname ASC
+  LIMIT $1
+`;
+const SELECT_SPEED_LEADERBOARD_SQL = `
+  WITH ranked AS (
+    SELECT
+      u.nickname,
+      s.duration_ms,
+      s.triggers,
+      s.points,
+      ROW_NUMBER() OVER (
+        PARTITION BY s.user_id
+        ORDER BY s.duration_ms ASC, s.triggers ASC, s.id ASC
+      ) AS rn
+    FROM statetb s
+    INNER JOIN users u ON u.user_id = s.user_id
+    WHERE u.nickname IS NOT NULL
+      AND s.achievement = $1
+      AND s.grid_size = $2::int
+      AND s.triggers >= ($2::int * $2::int)
+      AND s.duration_ms > 0
+  )
+  SELECT nickname, duration_ms, triggers, points
+  FROM ranked
+  WHERE rn = 1
+  ORDER BY duration_ms ASC, triggers ASC, nickname ASC
+  LIMIT $3
+`;
 const UPSERT_RECOVERY_HASH_SQL = `
   INSERT INTO users (user_id, recovery_hash)
   VALUES ($1, $2)
@@ -87,6 +163,8 @@ const OPTIONAL_COLUMNS = [
   { name: "duration_ms", definition: "INTEGER" },
   { name: "triggers", definition: "INTEGER" },
   { name: "points", definition: "INTEGER" },
+  // Historical rows created before this migration have grid_size = NULL and are excluded from the Speed leaderboard unless backfilled.
+  { name: "grid_size", definition: "INTEGER" },
 ] as const;
 
 /**
@@ -121,6 +199,8 @@ export async function initSchema(db: DbClient): Promise<void> {
 
   await db.query("ALTER TABLE statetb ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT 'legacy'");
   await db.query(CREATE_USER_INDEX_SQL);
+  await db.query(CREATE_USER_POINTS_INDEX_SQL);
+  await db.query(CREATE_SPEED_INDEX_SQL);
 }
 
 /**
@@ -163,6 +243,7 @@ export async function createState(
     durationMs = null,
     triggers = null,
     points = null,
+    gridSize = null,
   }: CreateStateInput,
 ): Promise<{ id: number }> {
   const rows = (await db.query(INSERT_STATE_SQL, [
@@ -173,8 +254,56 @@ export async function createState(
     durationMs,
     triggers,
     points,
+    gridSize,
   ])) as Array<{ id: number }>;
   return { id: rows[0].id };
+}
+
+function clampLeaderboardLimit(limit: number): number {
+  return Number.isInteger(limit)
+    ? Math.min(MAX_LEADERBOARD_LIMIT, Math.max(1, limit))
+    : DEFAULT_LEADERBOARD_LIMIT;
+}
+
+/**
+ * Returns opted-in players ranked by total verified points descending.
+ */
+export async function getPointsLeaderboard(
+  db: DbClient,
+  limit = DEFAULT_LEADERBOARD_LIMIT,
+): Promise<PointsLeaderboardRow[]> {
+  const rows = await db.query(SELECT_POINTS_LEADERBOARD_SQL, [clampLeaderboardLimit(limit)]);
+  return rows as PointsLeaderboardRow[];
+}
+
+/**
+ * Returns opted-in players ranked by total saved patterns descending.
+ */
+export async function getMostCompletedLeaderboard(
+  db: DbClient,
+  limit = DEFAULT_LEADERBOARD_LIMIT,
+): Promise<PointsLeaderboardRow[]> {
+  const rows = await db.query(SELECT_MOST_COMPLETED_LEADERBOARD_SQL, [
+    clampLeaderboardLimit(limit),
+  ]);
+  return rows as PointsLeaderboardRow[];
+}
+
+/**
+ * Returns opted-in players ranked by their fastest single run for a pattern and grid size.
+ */
+export async function getSpeedLeaderboard(
+  db: DbClient,
+  pattern: string,
+  gridSize: number,
+  limit = DEFAULT_LEADERBOARD_LIMIT,
+): Promise<SpeedLeaderboardRow[]> {
+  const rows = await db.query(SELECT_SPEED_LEADERBOARD_SQL, [
+    pattern,
+    gridSize,
+    clampLeaderboardLimit(limit),
+  ]);
+  return rows as SpeedLeaderboardRow[];
 }
 
 /**

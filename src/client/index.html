@@ -80,6 +80,29 @@
             </div>
 
             <button
+              id="open-leaderboard"
+              type="button"
+              aria-label="Leaderboard"
+              title="Leaderboard"
+              class="inline-flex items-center justify-center gap-1.5 h-7 sm:h-8 px-2 sm:px-3 text-xs sm:text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
+              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-amber-300/80" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 4h8v4a4 4 0 0 1-8 0V4Zm-3 1h3v2.5A2.5 2.5 0 0 1 3 5Zm14 0h-3v2.5A2.5 2.5 0 0 0 17 5ZM10 12v4m-3 0h6" />
+              </svg>
+              <span class="hidden sm:inline">Leaderboard</span>
+            </button>
+
+            <button
+              id="open-account"
+              type="button"
+              aria-label="Account"
+              title="Account"
+              class="inline-flex items-center justify-center h-7 w-7 sm:h-8 sm:w-8 text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
+              <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-white/65" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10 10a3.25 3.25 0 1 0 0-6.5A3.25 3.25 0 0 0 10 10Zm-6 6.5a6 6 0 0 1 12 0" />
+              </svg>
+            </button>
+
+            <button
               id="toggle-header-nav"
               type="button"
               aria-expanded="true"
@@ -118,7 +141,7 @@
                 aria-controls="actions-menu"
                 aria-label="More actions"
                 title="More actions"
-                class="sm:hidden inline-flex items-center justify-center min-h-[34px] w-[34px] rounded-lg text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
+                class="inline-flex items-center justify-center min-h-[34px] w-[34px] sm:min-h-[40px] sm:w-[40px] rounded-lg text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
                 <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                   <circle cx="10" cy="4.5" r="1.5" />
                   <circle cx="10" cy="10" r="1.5" />
@@ -128,11 +151,11 @@
 
               <div
                 id="actions-menu"
-                class="hidden sm:flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 absolute left-0 top-full mt-1.5 sm:static sm:mt-0 z-30 min-w-[9.5rem] sm:min-w-0 rounded-xl sm:rounded-none bg-[#080c16]/95 sm:bg-transparent border border-white/[0.1] sm:border-0 p-1.5 sm:p-0 shadow-2xl sm:shadow-none backdrop-blur-md sm:backdrop-blur-none">
+                class="hidden flex-col gap-1 absolute left-0 top-full mt-1.5 z-30 min-w-[9.5rem] rounded-xl bg-[#080c16]/95 border border-white/[0.1] p-1.5 shadow-2xl backdrop-blur-md">
                 <button
                   id="save-pattern"
                   type="button"
-                  class="inline-flex w-full sm:w-auto items-center gap-1.5 min-h-[34px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs sm:text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
+                  class="inline-flex w-full items-center gap-1.5 min-h-[34px] px-2.5 py-1 text-xs sm:text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
                   <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 3.5h9.5L16.5 6.5V16a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11.5a1 1 0 0 1 1-1Z" />
                     <path stroke-linecap="round" stroke-linejoin="round" d="M7 3.5v4h5v-4M6.5 17v-5.5h7V17" />
@@ -145,7 +168,7 @@
                   type="button"
                   aria-pressed="false"
                   title="Toggle Erase Mode"
-                  class="inline-flex w-full sm:w-auto items-center gap-1.5 min-h-[34px] sm:min-h-[40px] px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
+                  class="inline-flex w-full items-center gap-1.5 min-h-[34px] px-2.5 py-1 text-xs sm:text-sm font-medium text-white/80 bg-white/[0.03] hover:bg-white/[0.09] active:bg-white/[0.13] border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
                   <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" d="m6.5 16.5-3.3-3.3a1.5 1.5 0 0 1 0-2.12l7.9-7.9a1.5 1.5 0 0 1 2.12 0l3.6 3.6a1.5 1.5 0 0 1 0 2.12L9.22 16.5H6.5Zm.65-7.25 3.6 3.6M4 16.5h12" />
                   </svg>
@@ -156,7 +179,7 @@
                   id="clear-pattern"
                   type="button"
                   aria-label="Clear grid"
-                  class="inline-flex w-full sm:w-auto items-center gap-1.5 min-h-[34px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs sm:text-sm font-medium text-white/70 hover:text-white bg-white/[0.03] hover:bg-red-500/15 hover:border-red-400/30 active:bg-red-500/25 border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
+                  class="inline-flex w-full items-center gap-1.5 min-h-[34px] px-2.5 py-1 text-xs sm:text-sm font-medium text-white/70 hover:text-white bg-white/[0.03] hover:bg-red-500/15 hover:border-red-400/30 active:bg-red-500/25 border border-white/[0.07] rounded-lg focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
                   <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M5 5l10 10M15 5 5 15" />
                   </svg>
@@ -214,7 +237,7 @@
       id="patterns-drawer"
       aria-label="Saved patterns"
       inert
-      class="hidden fixed z-40 inset-x-0 bottom-0 max-h-[78dvh] rounded-t-2xl sm:inset-y-0 sm:right-0 sm:left-auto sm:w-[26rem] sm:max-h-none sm:rounded-none sm:rounded-l-2xl bg-[#05070d]/95 border-t sm:border-t-0 sm:border-l border-white/[0.07] shadow-2xl flex-col overflow-hidden">
+      class="hidden fixed z-40 inset-x-0 top-0 max-h-[82dvh] rounded-b-2xl sm:inset-y-0 sm:top-0 sm:bottom-0 sm:right-0 sm:left-auto sm:w-[26rem] sm:max-h-none sm:rounded-none sm:rounded-l-2xl bg-[#05070d]/95 border-b sm:border-b-0 sm:border-l border-white/[0.07] shadow-2xl flex-col overflow-hidden">
       <div class="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-white/[0.06] shrink-0">
         <div>
           <h2 class="text-base sm:text-lg font-semibold text-white">Saved Patterns</h2>
@@ -230,37 +253,100 @@
           </svg>
         </button>
       </div>
-      <section class="shrink-0 border-b border-white/[0.06] px-4 py-3 flex flex-col gap-1.5 text-xs" aria-label="Player nickname">
-        <label for="nickname-input" class="font-semibold uppercase tracking-wider text-white/60">
-          Player Nickname <span class="font-normal normal-case text-white/40">(optional)</span>
-        </label>
-        <form id="nickname-form" class="flex items-center gap-1.5">
-          <input
-            id="nickname-input"
-            type="text"
-            minlength="3"
-            maxlength="20"
-            pattern="[A-Za-z0-9 _-]+"
-            autocomplete="nickname"
-            placeholder="Set nickname for leaderboard"
-            class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/[0.08] text-white placeholder:text-white/30 text-xs focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40" />
-          <button
-            id="nickname-save-btn"
-            type="submit"
-            class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-white/90 font-medium transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40">
-            Save
-          </button>
-          <button
-            id="nickname-clear-btn"
-            type="button"
-            class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.07] text-white/65 hover:text-white font-medium transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40">
-            Clear
-          </button>
-        </form>
-        <p id="nickname-status" aria-live="polite" class="min-h-[1rem] text-[11px] text-white/50"></p>
-      </section>
       <ul id="pattern-list" class="flex-1 overflow-y-auto p-3 flex flex-col gap-2"></ul>
     </aside>
+
+    <dialog
+      id="account-dialog"
+      aria-labelledby="account-heading"
+      class="m-auto rounded-2xl bg-[#05070d]/95 text-white/95 border border-white/[0.08] p-0 shadow-2xl max-w-md w-[94vw] backdrop:bg-black/70 backdrop:backdrop-blur-sm">
+      <div class="flex flex-col p-4 sm:p-6 gap-5">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <h2 id="account-heading" class="text-lg sm:text-xl font-bold text-white">Player &amp; Sync</h2>
+            <p class="text-xs text-white/50">Manage your display name and backup recovery code</p>
+          </div>
+          <button
+            id="close-account"
+            type="button"
+            aria-label="Close account menu"
+            class="flex h-9 w-9 items-center justify-center rounded-lg text-white/70 hover:text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors">
+            <svg class="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 5l10 10M15 5 5 15" />
+            </svg>
+          </button>
+        </div>
+
+        <section class="flex flex-col gap-2 text-xs" aria-label="Player nickname">
+          <label for="nickname-input" class="font-semibold uppercase tracking-wider text-white/60">
+            Player Nickname <span class="font-normal normal-case text-white/40">(optional)</span>
+          </label>
+          <form id="nickname-form" class="flex items-center gap-1.5">
+            <input
+              id="nickname-input"
+              type="text"
+              minlength="3"
+              maxlength="20"
+              pattern="[A-Za-z0-9 _-]+"
+              autocomplete="nickname"
+              placeholder="Set nickname for leaderboard"
+              class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/[0.08] text-white placeholder:text-white/30 text-xs focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40" />
+            <button
+              id="nickname-save-btn"
+              type="submit"
+              class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-white/90 font-medium transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40">
+              Save
+            </button>
+            <button
+              id="nickname-clear-btn"
+              type="button"
+              class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.07] text-white/65 hover:text-white font-medium transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40">
+              Clear
+            </button>
+          </form>
+          <p id="nickname-status" aria-live="polite" class="min-h-[1rem] text-[11px] text-white/50"></p>
+        </section>
+
+        <section class="border-t border-white/[0.06] pt-4 flex flex-col gap-2.5 text-xs" aria-label="Backup and recovery">
+          <h3 class="font-semibold uppercase tracking-wider text-white/60">Backup / Sync &amp; Recovery</h3>
+          <div class="flex items-center gap-2">
+            <button
+              id="get-recovery-code-btn"
+              type="button"
+              class="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.07] text-white/90 font-medium transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40">
+              Get Recovery Code
+            </button>
+          </div>
+          <div id="recovery-code-box" class="hidden flex-col gap-1.5 rounded-lg bg-black/50 border border-white/[0.06] p-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <code id="recovery-code-text" class="font-mono text-[11px] text-emerald-300 break-all select-all"></code>
+              <button
+                id="copy-recovery-code-btn"
+                type="button"
+                class="shrink-0 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white/90 text-[11px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40">
+                Copy
+              </button>
+            </div>
+            <p class="text-[11px] text-white/50">Shown once. Generating a new code replaces the old one.</p>
+          </div>
+          <form id="restore-session-form" class="flex items-center gap-2">
+            <input
+              id="restore-code-input"
+              type="text"
+              placeholder="XXXX-XXXX-..."
+              aria-label="Recovery code"
+              class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/[0.08] text-white placeholder:text-white/25 font-mono text-[11px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40" />
+            <button
+              id="restore-session-btn"
+              type="submit"
+              class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.07] text-white/90 font-medium transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40">
+              Restore Patterns
+            </button>
+          </form>
+          <p id="restore-feedback" aria-live="polite" class="hidden text-[11px]"></p>
+        </section>
+      </div>
+    </dialog>
 
     <dialog
       id="achievement-dialog"
@@ -298,6 +384,37 @@
           class="mt-1 w-full py-2.5 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] active:bg-white/[0.18] border border-white/[0.08] text-base font-semibold text-white/95 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-white/40 transition-colors">
           Start New Grid
         </button>
+      </div>
+    </dialog>
+
+    <dialog
+      id="leaderboard-dialog"
+      aria-labelledby="leaderboard-heading"
+      class="m-auto rounded-2xl bg-[#05070d]/95 text-white/95 border border-white/[0.08] p-0 shadow-2xl max-w-2xl w-[94vw] backdrop:bg-black/70 backdrop:backdrop-blur-sm">
+      <div class="flex flex-col h-[78dvh] sm:h-[34rem] max-h-[85dvh] p-4 sm:p-6 gap-4">
+        <div class="flex items-center justify-between gap-3 shrink-0">
+          <div>
+            <h2 id="leaderboard-heading" class="text-lg sm:text-xl font-bold text-white">Leaderboard</h2>
+            <p class="text-xs text-white/50">Opt-in rankings by total score for players with a saved nickname</p>
+          </div>
+          <button
+            id="close-leaderboard"
+            type="button"
+            aria-label="Close leaderboard"
+            class="flex h-9 w-9 items-center justify-center rounded-lg text-white/70 hover:text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors">
+            <svg class="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 5l10 10M15 5 5 15" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="flex-1 min-h-0 flex flex-col overflow-y-auto rounded-xl border border-white/[0.06] bg-white/[0.015]">
+          <table class="w-full table-fixed border-collapse">
+            <thead id="leaderboard-table-head" class="sticky top-0 bg-[#080c16]/95 backdrop-blur-sm"></thead>
+            <tbody id="leaderboard-table-body"></tbody>
+          </table>
+          <p id="leaderboard-status" class="hidden flex-1 flex items-center justify-center py-8 px-4 text-center text-xs sm:text-sm text-white/55"></p>
+        </div>
       </div>
     </dialog>
 

@@ -1,12 +1,5 @@
 import { evaluateGridSynergy } from "../symmetry/index.ts";
-import {
-  fetchNickname,
-  fetchSavedPatterns,
-  generateRecoveryCode,
-  restoreSession,
-  saveNickname,
-  type PatternEntry,
-} from "./api.ts";
+import { fetchSavedPatterns, type PatternEntry } from "./api.ts";
 import { MAX_STATE } from "./constants.ts";
 import { formatDuration } from "./stats.ts";
 import { getEntryPoints } from "./storage.ts";
@@ -21,12 +14,7 @@ export interface PatternsDrawerOptions {
   listElement: HTMLElement;
   toggleButton: HTMLButtonElement;
   closeButton: HTMLButtonElement;
-  nicknameForm?: HTMLFormElement | null;
-  nicknameInput?: HTMLInputElement | null;
-  nicknameClearButton?: HTMLButtonElement | null;
-  nicknameStatusElement?: HTMLElement | null;
   onSelectPattern: (entry: PatternEntry) => void;
-  onRestored?: () => Promise<void> | void;
   onError: (message: string) => void;
 }
 
@@ -36,7 +24,6 @@ export interface PatternsDrawer {
   isOpen: () => boolean;
   refresh: () => Promise<void>;
   toggle: () => Promise<void>;
-  syncNickname: () => Promise<void>;
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -176,12 +163,7 @@ export function createPatternsDrawer({
   listElement,
   toggleButton,
   closeButton,
-  nicknameForm = null,
-  nicknameInput = null,
-  nicknameClearButton = null,
-  nicknameStatusElement = null,
   onSelectPattern,
-  onRestored,
   onError,
 }: PatternsDrawerOptions): PatternsDrawer {
   function open(): void {
@@ -309,194 +291,6 @@ export function createPatternsDrawer({
     }
   }
 
-  function createBackupSyncSection(): void {
-    const section = document.createElement("section");
-    section.className = "mt-auto border-t border-white/[0.06] pt-3 flex flex-col gap-2 text-xs";
-
-    const heading = document.createElement("h3");
-    heading.className = "font-semibold uppercase tracking-wider text-white/60";
-    heading.textContent = "Backup / Sync";
-    section.appendChild(heading);
-
-    const backupRow = document.createElement("div");
-    backupRow.className = "flex items-center gap-2";
-
-    const getCodeBtn = document.createElement("button");
-    getCodeBtn.type = "button";
-    getCodeBtn.className =
-      "px-2.5 py-1.5 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.07] text-white/90 font-medium transition-colors";
-    getCodeBtn.textContent = "Get Recovery Code";
-    backupRow.appendChild(getCodeBtn);
-    section.appendChild(backupRow);
-
-    const codeBox = document.createElement("div");
-    codeBox.className = "hidden flex-col gap-1.5 rounded bg-black/50 border border-white/[0.06] p-2";
-
-    const codeRow = document.createElement("div");
-    codeRow.className = "flex items-center justify-between gap-2";
-
-    const codeText = document.createElement("code");
-    codeText.className = "font-mono text-[11px] text-emerald-300 break-all select-all";
-
-    const copyBtn = document.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className =
-      "shrink-0 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white/90 text-[11px]";
-    copyBtn.textContent = "Copy";
-
-    codeRow.append(codeText, copyBtn);
-
-    const codeNote = document.createElement("p");
-    codeNote.className = "text-[11px] text-white/50";
-    codeNote.textContent = "Shown once. Generating a new code replaces the old one.";
-
-    codeBox.append(codeRow, codeNote);
-    section.appendChild(codeBox);
-
-    const restoreForm = document.createElement("form");
-    restoreForm.className = "flex items-center gap-2";
-
-    const restoreInput = document.createElement("input");
-    restoreInput.type = "text";
-    restoreInput.placeholder = "XXXX-XXXX-...";
-    restoreInput.setAttribute("aria-label", "Recovery code");
-    restoreInput.className =
-      "min-w-0 flex-1 px-2 py-1.5 rounded bg-black/50 border border-white/[0.08] text-white placeholder:text-white/25 font-mono text-[11px]";
-
-    const restoreBtn = document.createElement("button");
-    restoreBtn.type = "submit";
-    restoreBtn.className =
-      "shrink-0 px-2.5 py-1.5 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.07] text-white/90 font-medium transition-colors";
-    restoreBtn.textContent = "Restore Patterns";
-
-    restoreForm.append(restoreInput, restoreBtn);
-    section.appendChild(restoreForm);
-
-    const feedbackEl = document.createElement("p");
-    feedbackEl.className = "hidden text-[11px]";
-    section.appendChild(feedbackEl);
-
-    function setFeedback(message: string, isError = false): void {
-      feedbackEl.textContent = message;
-      feedbackEl.classList.remove("hidden", "text-red-400", "text-emerald-300");
-      feedbackEl.classList.add(isError ? "text-red-400" : "text-emerald-300");
-    }
-
-    getCodeBtn.addEventListener("click", async () => {
-      getCodeBtn.disabled = true;
-      feedbackEl.classList.add("hidden");
-      try {
-        const code = await generateRecoveryCode();
-        codeText.textContent = code;
-        codeBox.classList.remove("hidden");
-        codeBox.classList.add("flex");
-      } catch (err) {
-        setFeedback(getErrorMessage(err, "Failed to generate recovery code."), true);
-      } finally {
-        getCodeBtn.disabled = false;
-      }
-    });
-
-    copyBtn.addEventListener("click", async () => {
-      if (!codeText.textContent) return;
-      try {
-        await navigator.clipboard.writeText(codeText.textContent);
-        copyBtn.textContent = "Copied";
-        setTimeout(() => {
-          copyBtn.textContent = "Copy";
-        }, 1500);
-      } catch {
-        setFeedback("Copy failed. Please copy the code manually.", true);
-      }
-    });
-
-    restoreForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const code = restoreInput.value.trim();
-      if (!code) {
-        setFeedback("Enter a recovery code.", true);
-        return;
-      }
-      restoreBtn.disabled = true;
-      feedbackEl.classList.add("hidden");
-      try {
-        await restoreSession(code);
-        restoreInput.value = "";
-        await refresh();
-        if (onRestored) {
-          await onRestored();
-        }
-        setFeedback("Patterns restored.");
-      } catch (err) {
-        setFeedback(getErrorMessage(err, "Failed to restore session."), true);
-      } finally {
-        restoreBtn.disabled = false;
-      }
-    });
-
-    drawer.appendChild(section);
-  }
-
-  function setNicknameStatus(message: string, isError = false): void {
-    if (!nicknameStatusElement) return;
-    nicknameStatusElement.textContent = message;
-    nicknameStatusElement.classList.remove("text-red-400", "text-emerald-300", "text-white/50");
-    if (!message) {
-      nicknameStatusElement.classList.add("text-white/50");
-    } else {
-      nicknameStatusElement.classList.add(isError ? "text-red-400" : "text-emerald-300");
-    }
-  }
-
-  async function syncNickname(): Promise<void> {
-    if (!nicknameInput) return;
-    try {
-      const nickname = await fetchNickname();
-      nicknameInput.value = nickname ?? "";
-      setNicknameStatus("");
-    } catch {
-      // Keep current input state if nickname lookup is temporarily unreachable.
-    }
-  }
-
-  function setupNicknameControls(): void {
-    if (!nicknameForm || !nicknameInput) return;
-
-    const submitButton = nicknameForm.querySelector<HTMLButtonElement>('button[type="submit"]');
-    const setBusy = (busy: boolean): void => {
-      if (submitButton) submitButton.disabled = busy;
-      if (nicknameClearButton) nicknameClearButton.disabled = busy;
-    };
-
-    const submitNickname = async (rawValue: string, cleared: boolean): Promise<void> => {
-      setBusy(true);
-      setNicknameStatus("");
-      try {
-        const saved = await saveNickname(rawValue);
-        nicknameInput.value = saved ?? "";
-        setNicknameStatus(
-          cleared || saved === null ? "Nickname cleared." : `Saved as ${saved}.`,
-        );
-      } catch (err) {
-        setNicknameStatus(getErrorMessage(err, "Failed to update nickname."), true);
-      } finally {
-        setBusy(false);
-      }
-    };
-
-    nicknameForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      void submitNickname(nicknameInput.value, false);
-    });
-
-    nicknameClearButton?.addEventListener("click", () => {
-      void submitNickname("", true);
-    });
-  }
-
-  setupNicknameControls();
-  createBackupSyncSection();
-
   toggleButton.addEventListener("click", () => {
     void toggle();
   });
@@ -515,6 +309,5 @@ export function createPatternsDrawer({
     isOpen,
     refresh,
     toggle,
-    syncNickname,
   };
 }

@@ -18,6 +18,35 @@ export interface SavePatternPayload {
   points?: number;
 }
 
+export type LeaderboardBoard = "points" | "total" | "speed";
+
+export interface PointsLeaderboardEntry {
+  nickname: string;
+  total_score: number;
+  pattern_count: number;
+}
+
+export interface SpeedLeaderboardEntry {
+  nickname: string;
+  duration_ms: number;
+  triggers: number;
+  points: number | null;
+}
+
+export interface FetchLeaderboardParams {
+  board?: LeaderboardBoard;
+  pattern?: string;
+  gridSize?: number;
+  limit?: number;
+}
+
+export interface LeaderboardResponse {
+  board: LeaderboardBoard;
+  pattern?: string;
+  gridSize?: number;
+  leaderboard: Array<PointsLeaderboardEntry | SpeedLeaderboardEntry>;
+}
+
 interface ErrorResponse {
   error?: string;
 }
@@ -99,4 +128,25 @@ export async function saveNickname(nickname: string | null): Promise<string | nu
   }
   const data = (await response.json()) as { nickname?: unknown };
   return typeof data.nickname === "string" ? data.nickname : null;
+}
+
+export async function fetchLeaderboard({
+  board = "points",
+  pattern,
+  gridSize,
+  limit = 50,
+}: FetchLeaderboardParams = {}): Promise<LeaderboardResponse> {
+  const params = new URLSearchParams();
+  params.set("board", board);
+  params.set("limit", String(limit));
+  if (board === "speed") {
+    if (pattern) params.set("pattern", pattern);
+    if (typeof gridSize === "number") params.set("gridSize", String(gridSize));
+  }
+
+  const response = await fetch(`/api/leaderboard?${params.toString()}`);
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, "Failed to load leaderboard."));
+  }
+  return (await response.json()) as LeaderboardResponse;
 }

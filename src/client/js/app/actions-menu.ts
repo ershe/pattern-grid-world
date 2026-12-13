@@ -11,8 +11,7 @@ export interface ActionsMenuController {
 }
 
 /**
- * Controls the mobile-only kebab dropdown for Save, Erase, and Clear actions.
- * On `sm:` and wider viewports, `sm:flex` keeps the actions inline.
+ * Controls the kebab dropdown for Save, Erase, and Clear actions.
  */
 export function createActionsMenuController({
   menuElement,

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import type { DbClient } from "./db.ts";
-import { createSessionRouter, createStatesRouter } from "./routes.ts";
+import { createLeaderboardRouter, createSessionRouter, createStatesRouter } from "./routes.ts";
 import { sessionMiddleware } from "./session.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -31,6 +31,7 @@ export function createApp({
   const app = express();
 
   app.use(express.static(publicDir));
+  app.use("/api/leaderboard", createLeaderboardRouter({ db }));
   app.use("/api", sessionMiddleware);
   app.use("/api/states", createStatesRouter({ db, getNow }));
   app.use("/api/session", createSessionRouter({ db, getNow }));

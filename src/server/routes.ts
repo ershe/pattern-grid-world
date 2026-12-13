@@ -1,9 +1,19 @@
 import express, { type Request, type Router } from "express";
-import { calculateSymmetryPoints, detectGridCohesion } from "../client/js/symmetry/index.ts";
 import {
+  calculateSymmetryPoints,
+  detectGridCohesion,
+  isOddGridAllowedForSymmetry,
+  isTrackedSymmetry,
+} from "../client/js/symmetry/index.ts";
+import {
+  DEFAULT_LEADERBOARD_LIMIT,
   DEFAULT_LIST_LIMIT,
+  MAX_LEADERBOARD_LIMIT,
   createState,
   findUserByRecoveryHash,
+  getMostCompletedLeaderboard,
+  getPointsLeaderboard,
+  getSpeedLeaderboard,
   getUserNickname,
   hasAchievedState,
   listStates,
@@ -175,6 +185,18 @@ export function createStatesRouter({ db, getNow = () => new Date() }: RouterDeps
         }
         verifiedAchievement = cohesion.kind;
         verifiedPoints = calculateSymmetryPoints(cohesion.kind, side).points;
+
+        if (
+          durationMs === null ||
+          durationMs <= 0 ||
+          triggers === null ||
+          triggers < side * side
+        ) {
+          res.status(400).json({
+            error: `Invalid speed metrics: duration_ms must be > 0 and triggers must be >= ${side * side}.`,
+          });
+          return;
+        }
       } else if (achievement !== null || (points !== null && points > 0)) {
         res.status(400).json({
           error: "Invalid achievement: pattern does not satisfy the claimed symmetry.",
@@ -189,6 +211,7 @@ export function createStatesRouter({ db, getNow = () => new Date() }: RouterDeps
         durationMs,
         triggers,
         points: verifiedPoints,
+        gridSize: side,
       });
       res.status(201).json({ message: "Pattern saved", id: result.id });
     } catch (err) {
@@ -352,6 +375,83 @@ export function createSessionRouter({ db, getNow = () => new Date() }: RouterDep
 
       setSessionCookie(res, restoredUserId);
       res.status(200).json({ restored: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}
+
+const LEADERBOARD_BOARDS = new Set(["points", "total", "speed"] as const);
+type LeaderboardBoard = "points" | "total" | "speed";
+const LEADERBOARD_CACHE_HEADER = "public, max-age=30, s-maxage=30, stale-while-revalidate=60";
+
+/**
+ * Creates the stateless public leaderboard router (mounted before sessionMiddleware).
+ */
+export function createLeaderboardRouter({ db }: Pick<RouterDeps, "db">): Router {
+  const router = express.Router();
+
+  router.get("/", async (req, res, next) => {
+    const rawBoard = req.query?.board === undefined ? "points" : String(req.query.board).trim();
+    if (!LEADERBOARD_BOARDS.has(rawBoard as LeaderboardBoard)) {
+      res.status(400).json({ error: "Invalid board: expected 'points', 'total', or 'speed'." });
+      return;
+    }
+    const board = rawBoard as LeaderboardBoard;
+
+    const rawLimit = req.query?.limit;
+    const parsedLimit =
+      rawLimit === undefined ? DEFAULT_LEADERBOARD_LIMIT : Number.parseInt(String(rawLimit), 10);
+    const limit = Number.isFinite(parsedLimit)
+      ? Math.min(MAX_LEADERBOARD_LIMIT, Math.max(1, parsedLimit))
+      : DEFAULT_LEADERBOARD_LIMIT;
+
+    try {
+      if (board === "points") {
+        const leaderboard = await getPointsLeaderboard(db, limit);
+        res.setHeader("Cache-Control", LEADERBOARD_CACHE_HEADER);
+        res.status(200).json({ board, leaderboard });
+        return;
+      }
+
+      if (board === "total") {
+        const leaderboard = await getMostCompletedLeaderboard(db, limit);
+        res.setHeader("Cache-Control", LEADERBOARD_CACHE_HEADER);
+        res.status(200).json({ board, leaderboard });
+        return;
+      }
+
+      const pattern = typeof req.query?.pattern === "string" ? req.query.pattern.trim() : "";
+      if (!pattern || !isTrackedSymmetry(pattern)) {
+        res.status(400).json({ error: "Invalid or missing symmetry pattern." });
+        return;
+      }
+
+      const rawGridSize =
+        typeof req.query?.gridSize === "string" ? req.query.gridSize.trim() : "";
+      if (!/^\d+$/.test(rawGridSize)) {
+        res.status(400).json({ error: "Invalid or missing gridSize." });
+        return;
+      }
+      const gridSize = Number.parseInt(rawGridSize, 10);
+      if (gridSize < MIN_GRID_SIDE || gridSize > MAX_GRID_SIDE) {
+        res.status(400).json({
+          error: `Invalid gridSize: expected integer between ${MIN_GRID_SIDE} and ${MAX_GRID_SIDE}.`,
+        });
+        return;
+      }
+      if (gridSize % 2 !== 0 && !isOddGridAllowedForSymmetry(pattern)) {
+        res.status(400).json({
+          error: `${pattern} requires an even gridSize.`,
+        });
+        return;
+      }
+
+      const leaderboard = await getSpeedLeaderboard(db, pattern, gridSize, limit);
+      res.setHeader("Cache-Control", LEADERBOARD_CACHE_HEADER);
+      res.status(200).json({ board, pattern, gridSize, leaderboard });
     } catch (err) {
       next(err);
     }

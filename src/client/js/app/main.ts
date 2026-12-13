@@ -1,11 +1,13 @@
 import "../../css/styles.css";
 import { calculateSymmetryPoints } from "../symmetry/index.ts";
+import { createAccountDialog } from "./account-dialog.ts";
 import { createAchievementDialog } from "./achievement-dialog.ts";
 import { createActionsMenuController } from "./actions-menu.ts";
 import { fetchSavedPatterns, savePatternRequest, type SavePatternPayload } from "./api.ts";
 import { createClearConfirmHandler } from "./clear-confirm.ts";
 import { BLACKOUT_HOLD_MS, PULSE_DURATION_MS } from "./constants.ts";
 import { createGridController, type GridController } from "./grid.ts";
+import { createLeaderboardController, type LeaderboardController } from "./leaderboard.ts";
 import { createMobileNavController } from "./mobile-nav.ts";
 import { createPatternsDrawer, type PatternsDrawer } from "./patterns-drawer.ts";
 import { createStatsController, formatDuration } from "./stats.ts";
@@ -56,6 +58,8 @@ const stats = createStatsController({
 
 let grid: GridController;
 let drawer: PatternsDrawer;
+let leaderboard: LeaderboardController;
+let currentNickname: string | null = null;
 const achievedStates = new Set<string>();
 
 const achievementDialog = createAchievementDialog({
@@ -98,6 +102,9 @@ async function savePattern({
     if (drawer.isOpen()) {
       await drawer.refresh();
     }
+    if (achievement && leaderboard.isOpen()) {
+      await leaderboard.refresh();
+    }
   } catch (err) {
     setStatus(err instanceof Error ? err.message : "Failed to save pattern.", true);
   }
@@ -109,10 +116,6 @@ drawer = createPatternsDrawer({
   listElement: requireElement<HTMLElement>("pattern-list"),
   toggleButton: requireElement<HTMLButtonElement>("toggle-patterns"),
   closeButton: requireElement<HTMLButtonElement>("close-patterns-drawer"),
-  nicknameForm: requireElement<HTMLFormElement>("nickname-form"),
-  nicknameInput: requireElement<HTMLInputElement>("nickname-input"),
-  nicknameClearButton: requireElement<HTMLButtonElement>("nickname-clear-btn"),
-  nicknameStatusElement: requireElement<HTMLElement>("nickname-status"),
   onSelectPattern: (entry) => {
     grid.applyPatternString(entry.state, entry.achievement ?? null, {
       durationMs: entry.duration_ms ?? null,
@@ -123,13 +126,51 @@ drawer = createPatternsDrawer({
       : `pattern #${entry.id}`;
     setStatus(`Loaded ${label}.`);
   },
+  onError: (message) => setStatus(message, true),
+});
+
+const accountDialog = createAccountDialog({
+  dialog: requireElement<HTMLDialogElement>("account-dialog"),
+  openButton: requireElement<HTMLButtonElement>("open-account"),
+  closeButton: requireElement<HTMLButtonElement>("close-account"),
+  nicknameForm: requireElement<HTMLFormElement>("nickname-form"),
+  nicknameInput: requireElement<HTMLInputElement>("nickname-input"),
+  nicknameClearButton: requireElement<HTMLButtonElement>("nickname-clear-btn"),
+  nicknameStatusElement: requireElement<HTMLElement>("nickname-status"),
+  getCodeButton: requireElement<HTMLButtonElement>("get-recovery-code-btn"),
+  codeBox: requireElement<HTMLElement>("recovery-code-box"),
+  codeText: requireElement<HTMLElement>("recovery-code-text"),
+  copyCodeButton: requireElement<HTMLButtonElement>("copy-recovery-code-btn"),
+  restoreForm: requireElement<HTMLFormElement>("restore-session-form"),
+  restoreInput: requireElement<HTMLInputElement>("restore-code-input"),
+  restoreButton: requireElement<HTMLButtonElement>("restore-session-btn"),
+  restoreFeedbackElement: requireElement<HTMLElement>("restore-feedback"),
   onRestored: async () => {
     achievedStates.clear();
     persistTotalScore(0);
-    await Promise.all([syncTotalScoreFromArchive(), drawer.syncNickname()]);
+    await Promise.all([
+      syncTotalScoreFromArchive(),
+      accountDialog.syncNickname(),
+      drawer.isOpen() ? drawer.refresh() : Promise.resolve(),
+    ]);
     setStatus("Patterns restored from recovery code.");
   },
-  onError: (message) => setStatus(message, true),
+  onNicknameChange: (nickname) => {
+    currentNickname = nickname;
+    if (leaderboard.isOpen()) {
+      void leaderboard.refresh();
+    }
+  },
+});
+
+leaderboard = createLeaderboardController({
+  dialog: requireElement<HTMLDialogElement>("leaderboard-dialog"),
+  openButton: requireElement<HTMLButtonElement>("open-leaderboard"),
+  closeButton: requireElement<HTMLButtonElement>("close-leaderboard"),
+  tableHead: requireElement<HTMLTableSectionElement>("leaderboard-table-head"),
+  tableBody: requireElement<HTMLTableSectionElement>("leaderboard-table-body"),
+  statusElement: requireElement<HTMLElement>("leaderboard-status"),
+  getCurrentNickname: () => currentNickname,
 });
 
 grid = createGridController({
@@ -194,7 +235,7 @@ async function syncTotalScoreFromArchive(): Promise<void> {
 }
 
 void syncTotalScoreFromArchive();
-void drawer.syncNickname();
+void accountDialog.syncNickname();
 grid.buildGrid(getSavedGridSide());
 
 grid.getCells()[0]?.focus({ preventScroll: true });
