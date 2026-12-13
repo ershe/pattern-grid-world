@@ -1,7 +1,9 @@
 import "../../css/styles.css";
 import { calculateSymmetryPoints } from "../symmetry/index.ts";
 import { createAchievementDialog } from "./achievement-dialog.ts";
+import { createActionsMenuController } from "./actions-menu.ts";
 import { fetchSavedPatterns, savePatternRequest, type SavePatternPayload } from "./api.ts";
+import { createClearConfirmHandler } from "./clear-confirm.ts";
 import { BLACKOUT_HOLD_MS, PULSE_DURATION_MS } from "./constants.ts";
 import { createGridController, type GridController } from "./grid.ts";
 import { createMobileNavController } from "./mobile-nav.ts";
@@ -32,6 +34,11 @@ const statusToast = createStatusToast({
 function setStatus(message: string, isError = false): void {
   statusToast.show(message, isError);
 }
+
+const actionsMenu = createActionsMenuController({
+  menuElement: requireElement<HTMLElement>("actions-menu"),
+  toggleButton: requireElement<HTMLButtonElement>("toggle-actions-menu"),
+});
 
 createMobileNavController({
   navElement: requireElement<HTMLElement>("header-nav"),
@@ -102,6 +109,10 @@ drawer = createPatternsDrawer({
   listElement: requireElement<HTMLElement>("pattern-list"),
   toggleButton: requireElement<HTMLButtonElement>("toggle-patterns"),
   closeButton: requireElement<HTMLButtonElement>("close-patterns-drawer"),
+  nicknameForm: requireElement<HTMLFormElement>("nickname-form"),
+  nicknameInput: requireElement<HTMLInputElement>("nickname-input"),
+  nicknameClearButton: requireElement<HTMLButtonElement>("nickname-clear-btn"),
+  nicknameStatusElement: requireElement<HTMLElement>("nickname-status"),
   onSelectPattern: (entry) => {
     grid.applyPatternString(entry.state, entry.achievement ?? null, {
       durationMs: entry.duration_ms ?? null,
@@ -115,7 +126,7 @@ drawer = createPatternsDrawer({
   onRestored: async () => {
     achievedStates.clear();
     persistTotalScore(0);
-    await syncTotalScoreFromArchive();
+    await Promise.all([syncTotalScoreFromArchive(), drawer.syncNickname()]);
     setStatus("Patterns restored from recovery code.");
   },
   onError: (message) => setStatus(message, true),
@@ -183,25 +194,13 @@ async function syncTotalScoreFromArchive(): Promise<void> {
 }
 
 void syncTotalScoreFromArchive();
+void drawer.syncNickname();
 grid.buildGrid(getSavedGridSide());
 
-const initialCell = grid.getCells()[0];
-if (initialCell) {
-  initialCell.classList.add("initial-focus");
-  initialCell.focus({ preventScroll: true });
-  initialCell.addEventListener(
-    "blur",
-    () => initialCell.classList.remove("initial-focus"),
-    { once: true },
-  );
-  initialCell.addEventListener(
-    "pointerdown",
-    () => initialCell.classList.remove("initial-focus"),
-    { once: true },
-  );
-}
+grid.getCells()[0]?.focus({ preventScroll: true });
 
 saveButton.addEventListener("click", () => {
+  actionsMenu.close();
   if (grid.isReadOnly()) {
     setStatus("Completed pattern is already archived.");
     return;
@@ -213,6 +212,7 @@ saveButton.addEventListener("click", () => {
 });
 
 toggleEraseButton.addEventListener("click", () => {
+  actionsMenu.close();
   const nextEraseMode = !grid.isEraseMode();
   grid.setEraseMode(nextEraseMode);
   setStatus(
@@ -220,6 +220,14 @@ toggleEraseButton.addEventListener("click", () => {
   );
 });
 
-clearButton.addEventListener("click", () => grid.clearGrid());
+const clearConfirm = createClearConfirmHandler({
+  onWarn: () => setStatus("Click Clear again to delete the current pattern.", true),
+  onConfirm: () => {
+    actionsMenu.close();
+    grid.clearGrid();
+  },
+});
+
+clearButton.addEventListener("click", () => clearConfirm.trigger());
 
 refreshButton.addEventListener("click", () => window.location.reload());

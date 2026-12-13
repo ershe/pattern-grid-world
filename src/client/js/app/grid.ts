@@ -29,7 +29,6 @@ const TRANSPARENT_RGBA: RgbaColor = { r: 0, g: 0, b: 0, a: 0 };
 const COLOR_TRANSITION_MS = 220;
 const GLOW_SCALE = 0.5;
 const GLOW_BLUR_PX = 5;
-const PREVIEW_FILL = "rgba(255, 255, 255, 0.45)";
 
 interface CellColorTransition {
   fromColor: RgbaColor;
@@ -114,51 +113,6 @@ function drawTrianglePath(
   ctx.closePath();
 }
 
-function drawPreviewBracket(
-  ctx: CanvasRenderingContext2D,
-  state: number,
-  x: number,
-  y: number,
-  size: number,
-): void {
-  const inset = size * 0.1;
-  const outer = size * 0.48;
-  const inner = size * 0.18;
-
-  ctx.beginPath();
-  if (state === 1) {
-    ctx.moveTo(x + inset, y + inset);
-    ctx.lineTo(x + outer, y + inset);
-    ctx.lineTo(x + outer, y + inner);
-    ctx.lineTo(x + inner, y + inner);
-    ctx.lineTo(x + inner, y + outer);
-    ctx.lineTo(x + inset, y + outer);
-  } else if (state === 2) {
-    ctx.moveTo(x + size - inset, y + inset);
-    ctx.lineTo(x + size - outer, y + inset);
-    ctx.lineTo(x + size - outer, y + inner);
-    ctx.lineTo(x + size - inner, y + inner);
-    ctx.lineTo(x + size - inner, y + outer);
-    ctx.lineTo(x + size - inset, y + outer);
-  } else if (state === 3) {
-    ctx.moveTo(x + size - inset, y + size - inset);
-    ctx.lineTo(x + size - outer, y + size - inset);
-    ctx.lineTo(x + size - outer, y + size - inner);
-    ctx.lineTo(x + size - inner, y + size - inner);
-    ctx.lineTo(x + size - inner, y + size - outer);
-    ctx.lineTo(x + size - inset, y + size - outer);
-  } else {
-    ctx.moveTo(x + inset, y + size - inset);
-    ctx.lineTo(x + outer, y + size - inset);
-    ctx.lineTo(x + outer, y + size - inner);
-    ctx.lineTo(x + inner, y + size - inner);
-    ctx.lineTo(x + inner, y + size - outer);
-    ctx.lineTo(x + inset, y + size - outer);
-  }
-  ctx.closePath();
-  ctx.fill();
-}
-
 function getCornerStateFromLocalOffset(localX: number, localY: number, cellSize: number): number {
   const half = cellSize * 0.5;
   const isRight = localX >= half;
@@ -202,8 +156,6 @@ export function createGridController({
   let displayedGlows: Array<RgbaColor | null> = [];
   let colorTransitions: Array<CellColorTransition | null> = [];
   let cachedGridRect: DOMRect | null = null;
-  let lastPreviewIdx = -1;
-  let lastPreviewState = 0;
   let lastHoveredTitleIdx = -1;
   let renderRafId: number | null = null;
 
@@ -312,20 +264,6 @@ export function createGridController({
       ctx.fill();
     }
 
-    // Draw hover corner preview when hovering an empty cell.
-    if (
-      lastPreviewIdx !== -1 &&
-      lastPreviewState > 0 &&
-      cellStates[lastPreviewIdx] === 0 &&
-      !isReadOnlyPattern &&
-      !isEraseMode
-    ) {
-      const col = lastPreviewIdx % side;
-      const row = Math.floor(lastPreviewIdx / side);
-      ctx.fillStyle = PREVIEW_FILL;
-      drawPreviewBracket(ctx, lastPreviewState, col * cellSize, row * cellSize, cellSize);
-    }
-
     if (hasActiveTransition) {
       scheduleRender();
     }
@@ -411,20 +349,6 @@ export function createGridController({
     }
   }
 
-  function clearActivePreview(): void {
-    if (lastPreviewIdx === -1) return;
-    lastPreviewIdx = -1;
-    lastPreviewState = 0;
-    scheduleRender();
-  }
-
-  function setCellPreview(cellIdx: number, previewState: number): void {
-    if (lastPreviewIdx === cellIdx && lastPreviewState === previewState) return;
-    lastPreviewIdx = cellIdx;
-    lastPreviewState = previewState;
-    scheduleRender();
-  }
-
   function getCells(): HTMLButtonElement[] {
     return cellElements;
   }
@@ -470,11 +394,6 @@ export function createGridController({
     const cell = cellElements[idx];
     cellStates[idx] = normalized;
     cell.dataset.state = String(normalized);
-
-    if (normalized > 0 && lastPreviewIdx === idx) {
-      lastPreviewIdx = -1;
-      lastPreviewState = 0;
-    }
 
     cell.setAttribute("aria-label", `Triangle cell ${idx + 1}, state ${normalized}`);
   }
@@ -647,8 +566,6 @@ export function createGridController({
     gridElement.innerHTML = "";
     updateGridSizeSelector(side);
     invalidateGridRect();
-    lastPreviewIdx = -1;
-    lastPreviewState = 0;
     lastHoveredTitleIdx = -1;
 
     const totalCells = side * side;
@@ -730,20 +647,7 @@ export function createGridController({
   }
 
   function focusTopLeftCell(): void {
-    const firstCell = cellElements[0];
-    if (!firstCell) return;
-    firstCell.classList.add("initial-focus");
-    firstCell.focus({ preventScroll: true });
-    firstCell.addEventListener(
-      "blur",
-      () => firstCell.classList.remove("initial-focus"),
-      { once: true },
-    );
-    firstCell.addEventListener(
-      "pointerdown",
-      () => firstCell.classList.remove("initial-focus"),
-      { once: true },
-    );
+    cellElements[0]?.focus({ preventScroll: true });
   }
 
   function clearGrid(): void {
@@ -774,31 +678,19 @@ export function createGridController({
     if (isPointerDragging) return;
     const pos = getPointerGridPosition(event);
     if (!pos) {
-      clearActivePreview();
       clearHoveredTitle();
       return;
     }
 
     if (cellStates[pos.cellIdx] !== 0) {
-      clearActivePreview();
       updateHoveredTitle(pos.cellIdx);
       return;
     }
 
     clearHoveredTitle();
-    if (isReadOnlyPattern || isEraseMode) {
-      clearActivePreview();
-      return;
-    }
-
-    setCellPreview(
-      pos.cellIdx,
-      getCornerStateFromLocalOffset(pos.localX, pos.localY, pos.cellSize),
-    );
   });
 
   gridElement.addEventListener("mouseleave", () => {
-    clearActivePreview();
     clearHoveredTitle();
   });
 

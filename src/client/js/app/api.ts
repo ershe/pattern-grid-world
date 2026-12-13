@@ -75,3 +75,28 @@ export async function restoreSession(recoveryCode: string): Promise<unknown> {
   }
   return response.json();
 }
+
+export async function fetchNickname(): Promise<string | null> {
+  const response = await fetch("/api/session/nickname", {
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, "Failed to load nickname."));
+  }
+  const data = (await response.json()) as { nickname?: unknown };
+  return typeof data.nickname === "string" ? data.nickname : null;
+}
+
+export async function saveNickname(nickname: string | null): Promise<string | null> {
+  const response = await fetch("/api/session/nickname", {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname }),
+  });
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, "Failed to update nickname."));
+  }
+  const data = (await response.json()) as { nickname?: unknown };
+  return typeof data.nickname === "string" ? data.nickname : null;
+}

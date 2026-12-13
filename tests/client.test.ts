@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAchievementDialog } from "../src/client/js/app/achievement-dialog.ts";
+import { createActionsMenuController } from "../src/client/js/app/actions-menu.ts";
+import { createClearConfirmHandler } from "../src/client/js/app/clear-confirm.ts";
 import {
   easeOutCubic,
   interpolateRgba,
@@ -161,6 +163,56 @@ describe("createGridController (jsdom)", () => {
     expect(stats.getElapsedMs()).toBe(0);
     expect(stats.getTriggerCount()).toBe(0);
     expect(liveStatsElement.classList.contains("hidden")).toBe(true);
+  });
+
+  it("moves focus with keyboard arrow keys and does not steal focus on pointer drag", () => {
+    const stats = createStatsController({
+      liveStatsElement: document.getElementById("live-stats")!,
+      liveClockElement: document.getElementById("live-clock")!,
+      liveTriggersElement: document.getElementById("live-triggers")!,
+      totalScoreElement: document.getElementById("total-score")!,
+      initialScore: 0,
+    });
+
+    const gridElement = document.getElementById("triangle-grid")!;
+    vi.spyOn(gridElement, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 400,
+      right: 400,
+      bottom: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const grid = createGridController({
+      gridElement,
+      gridSizeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>(".grid-size-btn")),
+      toggleEraseButton: document.getElementById("toggle-erase-mode") as HTMLButtonElement,
+      stats,
+      onStatus: vi.fn(),
+      onCohesionAchieved: vi.fn(),
+    });
+
+    grid.buildGrid(4);
+    const cells = grid.getCells();
+    cells[0].focus();
+    cells[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(document.activeElement).toBe(cells[1]);
+
+    // Pointer drag should not programmatically focus cells[6]
+    cells[0].dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    const moveEvent = new Event("pointermove", { bubbles: true }) as Event & {
+      clientX: number;
+      clientY: number;
+    };
+    Object.defineProperty(moveEvent, "clientX", { value: 250 });
+    Object.defineProperty(moveEvent, "clientY", { value: 150 });
+    window.dispatchEvent(moveEvent);
+    expect(document.activeElement).not.toBe(cells[6]);
+    window.dispatchEvent(new Event("pointerup"));
   });
 
   it("does not trigger win state when completing an already-achieved grid sequence", () => {
@@ -396,5 +448,77 @@ describe("createStatusToast (jsdom)", () => {
 
     vi.advanceTimersByTime(4000);
     expect(toastElement.classList.contains("hidden")).toBe(true);
+  });
+});
+
+describe("createClearConfirmHandler", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("warns on first click and confirms on second click within the window", () => {
+    vi.useFakeTimers();
+    const onWarn = vi.fn();
+    const onConfirm = vi.fn();
+    const handler = createClearConfirmHandler({ onWarn, onConfirm, windowMs: 4000 });
+
+    handler.trigger();
+    expect(onWarn).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(2000);
+    handler.trigger();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onWarn).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets confirmation state after the timeout expires", () => {
+    vi.useFakeTimers();
+    const onWarn = vi.fn();
+    const onConfirm = vi.fn();
+    const handler = createClearConfirmHandler({ onWarn, onConfirm, windowMs: 4000 });
+
+    handler.trigger();
+    expect(onWarn).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(4000);
+    handler.trigger();
+    expect(onWarn).toHaveBeenCalledTimes(2);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("createActionsMenuController (jsdom)", () => {
+  it("toggles menu visibility and closes on outside click or Escape", () => {
+    document.body.innerHTML = `
+      <button id="toggle-actions-menu" type="button" aria-expanded="false">More</button>
+      <div id="actions-menu" class="hidden">
+        <button id="save-pattern" type="button">Save</button>
+      </div>
+      <div id="outside">Outside</div>
+    `;
+
+    const toggleButton = document.getElementById("toggle-actions-menu") as HTMLButtonElement;
+    const menuElement = document.getElementById("actions-menu")!;
+    const outside = document.getElementById("outside")!;
+
+    const menu = createActionsMenuController({ menuElement, toggleButton });
+    expect(menu.isOpen()).toBe(false);
+    expect(menuElement.classList.contains("hidden")).toBe(true);
+
+    toggleButton.click();
+    expect(menu.isOpen()).toBe(true);
+    expect(menuElement.classList.contains("hidden")).toBe(false);
+    expect(toggleButton.getAttribute("aria-expanded")).toBe("true");
+
+    outside.click();
+    expect(menu.isOpen()).toBe(false);
+    expect(menuElement.classList.contains("hidden")).toBe(true);
+    expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
+
+    toggleButton.click();
+    expect(menu.isOpen()).toBe(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(menu.isOpen()).toBe(false);
   });
 });

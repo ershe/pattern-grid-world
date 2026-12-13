@@ -4,11 +4,14 @@ import {
   DEFAULT_LIST_LIMIT,
   createState,
   findUserByRecoveryHash,
+  getUserNickname,
   hasAchievedState,
   listStates,
   setRecoveryHash,
+  setUserNickname,
   type DbClient,
 } from "./db.ts";
+import { validateNickname } from "./nickname.ts";
 import {
   generateRecoveryCode,
   hashRecoveryCode,
@@ -196,19 +199,25 @@ export function createStatesRouter({ db, getNow = () => new Date() }: RouterDeps
   return router;
 }
 
-const RESTORE_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_MS = 60_000;
 const RESTORE_MAX_ATTEMPTS = 5;
-const RESTORE_MAX_TRACKED_IPS = 1000;
+const NICKNAME_MAX_ATTEMPTS = 10;
+const MAX_TRACKED_IPS = 1000;
 
 /**
  * Creates a bounded in-memory sliding-window rate limiter keyed by client IP.
  */
-function createRestoreRateLimiter(getNowMs: () => number): (ip: string) => boolean {
+function createRateLimiter(
+  getNowMs: () => number,
+  maxAttempts: number,
+  windowMs = RATE_LIMIT_WINDOW_MS,
+  maxTrackedIps = MAX_TRACKED_IPS,
+): (ip: string) => boolean {
   const attemptsByIp = new Map<string, number[]>();
 
   return (ip: string): boolean => {
     const now = getNowMs();
-    const cutoff = now - RESTORE_WINDOW_MS;
+    const cutoff = now - windowMs;
 
     for (const [key, timestamps] of attemptsByIp) {
       const recent = timestamps.filter((ts) => ts > cutoff);
@@ -220,11 +229,11 @@ function createRestoreRateLimiter(getNowMs: () => number): (ip: string) => boole
     }
 
     const existing = attemptsByIp.get(ip) || [];
-    if (existing.length >= RESTORE_MAX_ATTEMPTS) {
+    if (existing.length >= maxAttempts) {
       return false;
     }
 
-    if (!attemptsByIp.has(ip) && attemptsByIp.size >= RESTORE_MAX_TRACKED_IPS) {
+    if (!attemptsByIp.has(ip) && attemptsByIp.size >= maxTrackedIps) {
       const oldestKey = attemptsByIp.keys().next().value;
       if (oldestKey !== undefined) {
         attemptsByIp.delete(oldestKey);
@@ -235,6 +244,15 @@ function createRestoreRateLimiter(getNowMs: () => number): (ip: string) => boole
     attemptsByIp.set(ip, existing);
     return true;
   };
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "23505"
+  );
 }
 
 /**
@@ -252,7 +270,51 @@ function getClientIp(req: Request): string {
  */
 export function createSessionRouter({ db, getNow = () => new Date() }: RouterDeps): Router {
   const router = express.Router();
-  const allowRestoreAttempt = createRestoreRateLimiter(() => getNow().getTime());
+  const allowRestoreAttempt = createRateLimiter(() => getNow().getTime(), RESTORE_MAX_ATTEMPTS);
+  const allowNicknameAttempt = createRateLimiter(() => getNow().getTime(), NICKNAME_MAX_ATTEMPTS);
+
+  router.get("/nickname", async (req, res, next) => {
+    try {
+      const nickname = await getUserNickname(db, (req as AuthenticatedRequest).userId);
+      res.status(200).json({ nickname });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put("/nickname", express.json(), async (req, res, next) => {
+    if (!allowNicknameAttempt(getClientIp(req))) {
+      res.status(429).json({ error: "Too many nickname updates. Please try again later." });
+      return;
+    }
+
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+      res.status(400).json({ error: "Request body must be a JSON object." });
+      return;
+    }
+
+    const body = req.body as { nickname?: unknown };
+    const result = validateNickname(body.nickname);
+    if (!result.valid) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+
+    try {
+      const savedNickname = await setUserNickname(
+        db,
+        (req as AuthenticatedRequest).userId,
+        result.nickname,
+      );
+      res.status(200).json({ nickname: savedNickname });
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        res.status(409).json({ error: "That nickname is already taken." });
+        return;
+      }
+      next(err);
+    }
+  });
 
   router.post("/recovery-code", async (req, res, next) => {
     try {

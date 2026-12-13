@@ -122,62 +122,34 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-@media (hover: hover) {
-  .triangle-grid.erase-mode:not(.read-only) .triangle:not([data-state="0"]):hover {
-    background-color: rgba(239, 68, 68, 0.16);
-  }
+.triangle:focus {
+  outline: none;
 }
 
-@keyframes focus-reticle-pulse {
-  0%,
-  100% {
-    opacity: 0.72;
-  }
-  50% {
-    opacity: 0.96;
-  }
-}
-
-.triangle:focus-visible,
-.triangle.initial-focus:focus {
+.triangle:focus-visible {
   z-index: 2;
   outline: none;
 }
 
-.triangle:focus-visible::after,
-.triangle.initial-focus:focus::after {
+.triangle:focus-visible::after {
   --focus-color: var(--synergy-color, #38bdf8);
   content: "";
   position: absolute;
-  inset: 2px;
+  inset: 3px;
   pointer-events: none;
-  border-radius: 3px;
+  border-radius: 2px;
   background:
-    linear-gradient(var(--focus-color), var(--focus-color)) top left / 28% 2px no-repeat,
-    linear-gradient(var(--focus-color), var(--focus-color)) top left / 2px 28% no-repeat,
-    linear-gradient(var(--focus-color), var(--focus-color)) top right / 28% 2px no-repeat,
-    linear-gradient(var(--focus-color), var(--focus-color)) top right / 2px 28% no-repeat,
-    linear-gradient(var(--focus-color), var(--focus-color)) bottom left / 28% 2px no-repeat,
-    linear-gradient(var(--focus-color), var(--focus-color)) bottom left / 2px 28% no-repeat,
-    linear-gradient(var(--focus-color), var(--focus-color)) bottom right / 28% 2px no-repeat,
-    linear-gradient(var(--focus-color), var(--focus-color)) bottom right / 2px 28% no-repeat,
-    radial-gradient(
-      circle at center,
-      color-mix(in srgb, var(--focus-color) 14%, transparent) 0%,
-      transparent 72%
-    );
-  filter: drop-shadow(0 0 4px var(--focus-color));
-  animation: focus-reticle-pulse 3.6s ease-in-out infinite;
+    linear-gradient(var(--focus-color), var(--focus-color)) top left / 22% 3px no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) top left / 3px 22% no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) top right / 22% 3px no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) top right / 3px 22% no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) bottom left / 22% 3px no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) bottom left / 3px 22% no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) bottom right / 22% 3px no-repeat,
+    linear-gradient(var(--focus-color), var(--focus-color)) bottom right / 3px 22% no-repeat;
+  opacity: 0.24;
 }
 
-.triangle-grid.erase-mode .triangle:focus-visible::after,
-.triangle-grid.erase-mode .triangle.initial-focus:focus::after {
+.triangle-grid.erase-mode .triangle:focus-visible::after {
   --focus-color: #f87171;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .triangle:focus-visible::after,
-  .triangle.initial-focus:focus::after {
-    animation: none;
-  }
 }

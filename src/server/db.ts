@@ -37,8 +37,15 @@ const CREATE_USERS_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS users (
     user_id TEXT PRIMARY KEY,
     recovery_hash TEXT UNIQUE,
+    nickname TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )
+`;
+
+const CREATE_USERS_NICKNAME_INDEX_SQL = `
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_users_nickname_lower_unique
+  ON users (LOWER(nickname))
+  WHERE nickname IS NOT NULL
 `;
 
 const CREATE_USER_INDEX_SQL = `
@@ -63,6 +70,17 @@ const UPSERT_RECOVERY_HASH_SQL = `
 `;
 const FIND_USER_BY_RECOVERY_HASH_SQL =
   "SELECT user_id FROM users WHERE recovery_hash = $1 LIMIT 1";
+const SELECT_USER_NICKNAME_SQL =
+  "SELECT nickname FROM users WHERE user_id = $1 LIMIT 1";
+const CLEAR_USER_NICKNAME_SQL =
+  "UPDATE users SET nickname = NULL WHERE user_id = $1";
+const UPSERT_USER_NICKNAME_SQL = `
+  INSERT INTO users (user_id, nickname)
+  VALUES ($1, $2)
+  ON CONFLICT (user_id)
+  DO UPDATE SET nickname = EXCLUDED.nickname
+  RETURNING nickname
+`;
 
 const OPTIONAL_COLUMNS = [
   { name: "achievement", definition: "TEXT" },
@@ -93,6 +111,8 @@ export async function openDatabase(connectionString: string | undefined): Promis
  */
 export async function initSchema(db: DbClient): Promise<void> {
   await db.query(CREATE_USERS_TABLE_SQL);
+  await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS nickname TEXT");
+  await db.query(CREATE_USERS_NICKNAME_INDEX_SQL);
   await db.query(CREATE_STATE_TABLE_SQL);
 
   for (const col of OPTIONAL_COLUMNS) {
@@ -179,6 +199,35 @@ export async function findUserByRecoveryHash(
     user_id: string;
   }>;
   return rows[0]?.user_id ?? null;
+}
+
+/**
+ * Fetches the player's optional nickname, or returns null when unset.
+ */
+export async function getUserNickname(db: DbClient, userId: string): Promise<string | null> {
+  const rows = (await db.query(SELECT_USER_NICKNAME_SQL, [userId])) as Array<{
+    nickname: string | null;
+  }>;
+  return rows[0]?.nickname ?? null;
+}
+
+/**
+ * Sets or clears a player's optional nickname without creating blank user rows on clear.
+ */
+export async function setUserNickname(
+  db: DbClient,
+  userId: string,
+  nickname: string | null,
+): Promise<string | null> {
+  if (nickname === null) {
+    await db.query(CLEAR_USER_NICKNAME_SQL, [userId]);
+    return null;
+  }
+
+  const rows = (await db.query(UPSERT_USER_NICKNAME_SQL, [userId, nickname])) as Array<{
+    nickname: string | null;
+  }>;
+  return rows[0]?.nickname ?? nickname;
 }
 
 /**

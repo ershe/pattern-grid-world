@@ -1,5 +1,12 @@
 import { evaluateGridSynergy } from "../symmetry/index.ts";
-import { fetchSavedPatterns, generateRecoveryCode, restoreSession, type PatternEntry } from "./api.ts";
+import {
+  fetchNickname,
+  fetchSavedPatterns,
+  generateRecoveryCode,
+  restoreSession,
+  saveNickname,
+  type PatternEntry,
+} from "./api.ts";
 import { MAX_STATE } from "./constants.ts";
 import { formatDuration } from "./stats.ts";
 import { getEntryPoints } from "./storage.ts";
@@ -14,6 +21,10 @@ export interface PatternsDrawerOptions {
   listElement: HTMLElement;
   toggleButton: HTMLButtonElement;
   closeButton: HTMLButtonElement;
+  nicknameForm?: HTMLFormElement | null;
+  nicknameInput?: HTMLInputElement | null;
+  nicknameClearButton?: HTMLButtonElement | null;
+  nicknameStatusElement?: HTMLElement | null;
   onSelectPattern: (entry: PatternEntry) => void;
   onRestored?: () => Promise<void> | void;
   onError: (message: string) => void;
@@ -25,6 +36,7 @@ export interface PatternsDrawer {
   isOpen: () => boolean;
   refresh: () => Promise<void>;
   toggle: () => Promise<void>;
+  syncNickname: () => Promise<void>;
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -57,7 +69,7 @@ function createCopySequenceButton(state: string, onError: (message: string) => v
   const copyBtn = document.createElement("button");
   copyBtn.type = "button";
   copyBtn.className =
-    "shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-white/40 hover:text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
+    "shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-white/40 hover:text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors";
   copyBtn.setAttribute("aria-label", "Copy state sequence");
   copyBtn.title = "Copy state sequence";
   copyBtn.appendChild(createCopyIconSvg(false));
@@ -164,6 +176,10 @@ export function createPatternsDrawer({
   listElement,
   toggleButton,
   closeButton,
+  nicknameForm = null,
+  nicknameInput = null,
+  nicknameClearButton = null,
+  nicknameStatusElement = null,
   onSelectPattern,
   onRestored,
   onError,
@@ -225,7 +241,7 @@ export function createPatternsDrawer({
         const button = document.createElement("button");
         button.type = "button";
         button.className =
-          "min-w-0 flex-1 flex items-center gap-3 text-left p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.06] active:bg-white/[0.1] border border-white/[0.06] hover:border-white/[0.14] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white transition-colors";
+          "min-w-0 flex-1 flex items-center gap-3 text-left p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.06] active:bg-white/[0.1] border border-white/[0.06] hover:border-white/[0.14] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors";
 
         button.appendChild(createPatternThumbnailSvg(entry.state));
 
@@ -421,6 +437,64 @@ export function createPatternsDrawer({
     drawer.appendChild(section);
   }
 
+  function setNicknameStatus(message: string, isError = false): void {
+    if (!nicknameStatusElement) return;
+    nicknameStatusElement.textContent = message;
+    nicknameStatusElement.classList.remove("text-red-400", "text-emerald-300", "text-white/50");
+    if (!message) {
+      nicknameStatusElement.classList.add("text-white/50");
+    } else {
+      nicknameStatusElement.classList.add(isError ? "text-red-400" : "text-emerald-300");
+    }
+  }
+
+  async function syncNickname(): Promise<void> {
+    if (!nicknameInput) return;
+    try {
+      const nickname = await fetchNickname();
+      nicknameInput.value = nickname ?? "";
+      setNicknameStatus("");
+    } catch {
+      // Keep current input state if nickname lookup is temporarily unreachable.
+    }
+  }
+
+  function setupNicknameControls(): void {
+    if (!nicknameForm || !nicknameInput) return;
+
+    const submitButton = nicknameForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const setBusy = (busy: boolean): void => {
+      if (submitButton) submitButton.disabled = busy;
+      if (nicknameClearButton) nicknameClearButton.disabled = busy;
+    };
+
+    const submitNickname = async (rawValue: string, cleared: boolean): Promise<void> => {
+      setBusy(true);
+      setNicknameStatus("");
+      try {
+        const saved = await saveNickname(rawValue);
+        nicknameInput.value = saved ?? "";
+        setNicknameStatus(
+          cleared || saved === null ? "Nickname cleared." : `Saved as ${saved}.`,
+        );
+      } catch (err) {
+        setNicknameStatus(getErrorMessage(err, "Failed to update nickname."), true);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    nicknameForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void submitNickname(nicknameInput.value, false);
+    });
+
+    nicknameClearButton?.addEventListener("click", () => {
+      void submitNickname("", true);
+    });
+  }
+
+  setupNicknameControls();
   createBackupSyncSection();
 
   toggleButton.addEventListener("click", () => {
@@ -441,5 +515,6 @@ export function createPatternsDrawer({
     isOpen,
     refresh,
     toggle,
+    syncNickname,
   };
 }

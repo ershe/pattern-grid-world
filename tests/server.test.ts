@@ -6,6 +6,7 @@ process.env.SESSION_SECRET = "0".repeat(64);
 
 import { createApp } from "../src/server/app.ts";
 import { openDatabase, type DbClient } from "../src/server/db.ts";
+import { normalizeNickname, validateNickname } from "../src/server/nickname.ts";
 import { validateStatePayload } from "../src/server/routes.ts";
 import {
   getSecret,
@@ -30,15 +31,21 @@ interface InMemoryRow {
   points: number | null;
 }
 
+interface InMemoryUser {
+  recoveryHash: string | null;
+  nickname: string | null;
+}
+
 /**
  * In-memory query stub matching Neon's `sql.query(text, params)` interface for tests.
  */
-function createInMemoryNeonDb(): DbClient {
+function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser> } {
   const rows: InMemoryRow[] = [];
-  const users = new Map<string, string>();
+  const users = new Map<string, InMemoryUser>();
   let nextId = 1;
 
   return {
+    users,
     async query(sql: string, params: unknown[] = []) {
       const trimmed = sql.trim();
       if (trimmed.startsWith("SELECT id, state")) {
@@ -79,15 +86,49 @@ function createInMemoryNeonDb(): DbClient {
         rows.push(row);
         return [{ id: row.id }];
       }
-      if (trimmed.startsWith("INSERT INTO users")) {
+      if (trimmed.startsWith("INSERT INTO users (user_id, recovery_hash)")) {
         const [userId, recoveryHash] = params as [string, string];
-        users.set(userId, recoveryHash);
+        const existing = users.get(userId);
+        users.set(userId, {
+          recoveryHash,
+          nickname: existing?.nickname ?? null,
+        });
         return [];
+      }
+      if (trimmed.startsWith("INSERT INTO users (user_id, nickname)")) {
+        const [userId, nickname] = params as [string, string];
+        const lower = nickname.toLowerCase();
+        for (const [otherId, otherUser] of users.entries()) {
+          if (otherId !== userId && otherUser.nickname?.toLowerCase() === lower) {
+            throw Object.assign(new Error("duplicate key value violates unique constraint"), {
+              code: "23505",
+            });
+          }
+        }
+        const existing = users.get(userId);
+        users.set(userId, {
+          recoveryHash: existing?.recoveryHash ?? null,
+          nickname,
+        });
+        return [{ nickname }];
+      }
+      if (trimmed.startsWith("UPDATE users SET nickname = NULL")) {
+        const [userId] = params as [string];
+        const existing = users.get(userId);
+        if (existing) {
+          existing.nickname = null;
+        }
+        return [];
+      }
+      if (trimmed.startsWith("SELECT nickname FROM users")) {
+        const [userId] = params as [string];
+        const existing = users.get(userId);
+        return existing ? [{ nickname: existing.nickname }] : [];
       }
       if (trimmed.startsWith("SELECT user_id FROM users")) {
         const [recoveryHash] = params as [string];
-        for (const [userId, hash] of users.entries()) {
-          if (hash === recoveryHash) {
+        for (const [userId, user] of users.entries()) {
+          if (user.recoveryHash === recoveryHash) {
             return [{ user_id: userId }];
           }
         }
@@ -95,7 +136,7 @@ function createInMemoryNeonDb(): DbClient {
       }
       throw new Error(`Unsupported test SQL: ${sql}`);
     },
-  } as unknown as DbClient;
+  } as unknown as DbClient & { users: Map<string, InMemoryUser> };
 }
 
 describe("openDatabase", () => {
@@ -435,5 +476,199 @@ describe("API user isolation and recovery flow", () => {
     expect(duplicateRes.status).toBe(409);
     const body = (await duplicateRes.json()) as { error: string };
     expect(body.error).toMatch(/already been achieved/i);
+  });
+});
+
+describe("validateNickname", () => {
+  it("accepts valid names and normalizes repeated internal spaces", () => {
+    expect(normalizeNickname("  Raven   One  ")).toBe("Raven One");
+    expect(validateNickname("  Raven   One  ")).toEqual({ valid: true, nickname: "Raven One" });
+    expect(validateNickname("Grid_Master-99")).toEqual({ valid: true, nickname: "Grid_Master-99" });
+  });
+
+  it("treats empty string, whitespace-only, null, and undefined as valid opt-out", () => {
+    expect(validateNickname("")).toEqual({ valid: true, nickname: null });
+    expect(validateNickname("   \t\n  ")).toEqual({ valid: true, nickname: null });
+    expect(validateNickname(null)).toEqual({ valid: true, nickname: null });
+    expect(validateNickname(undefined)).toEqual({ valid: true, nickname: null });
+  });
+
+  it("rejects non-string inputs", () => {
+    expect(validateNickname(1234).valid).toBe(false);
+    expect(validateNickname({ name: "Raven" }).valid).toBe(false);
+    expect(validateNickname(["Raven"]).valid).toBe(false);
+    expect(validateNickname(true).valid).toBe(false);
+  });
+
+  it("rejects invalid lengths, non-ASCII/homoglyphs/RTL, HTML tags, and symbol-only strings", () => {
+    expect(validateNickname("ab").valid).toBe(false);
+    expect(validateNickname("a".repeat(21)).valid).toBe(false);
+    expect(validateNickname("R\u0430ven").valid).toBe(false); // Cyrillic 'а' homoglyph
+    expect(validateNickname("Raven\u202E1").valid).toBe(false); // RTL override
+    expect(validateNickname("<script>alert(1)</script>").valid).toBe(false);
+    expect(validateNickname("---").valid).toBe(false);
+    expect(validateNickname("___").valid).toBe(false);
+    expect(validateNickname("_ - _").valid).toBe(false);
+  });
+
+  it("rejects reserved and impersonation names", () => {
+    expect(validateNickname("admin").valid).toBe(false);
+    expect(validateNickname("AdMiNiStRaToR").valid).toBe(false);
+    expect(validateNickname("ad_min").valid).toBe(false);
+    expect(validateNickname("moderator").valid).toBe(false);
+    expect(validateNickname("cool mod").valid).toBe(false);
+    expect(validateNickname("system").valid).toBe(false);
+    expect(validateNickname("official-support").valid).toBe(false);
+    expect(validateNickname("modern_raven")).toEqual({ valid: true, nickname: "modern_raven" });
+  });
+
+  it("rejects profanity including leetspeak and spaced/hyphenated bypasses", () => {
+    expect(validateNickname("fuck").valid).toBe(false);
+    expect(validateNickname("f u c k").valid).toBe(false);
+    expect(validateNickname("f-u-c-k").valid).toBe(false);
+    expect(validateNickname("sh1t").valid).toBe(false);
+    expect(validateNickname("b1tch").valid).toBe(false);
+  });
+});
+
+describe("API nickname endpoints (/api/session/nickname)", () => {
+  let db: DbClient & { users: Map<string, InMemoryUser> };
+  let server: Server;
+  let baseUrl: string;
+
+  beforeEach(async () => {
+    db = createInMemoryNeonDb();
+    const app = createApp({ db, getNow: () => FIXED_DATE });
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, "127.0.0.1", () => {
+        const { port } = server.address() as AddressInfo;
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  });
+
+  afterEach(async () => {
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("returns null for a new user, saves valid nicknames, and enforces case-insensitive uniqueness", async () => {
+    const getInit = await fetch(`${baseUrl}/api/session/nickname`);
+    expect(getInit.status).toBe(200);
+    expect(await getInit.json()).toEqual({ nickname: null });
+    const cookieA = (getInit.headers.get("set-cookie") ?? "").split(";")[0];
+
+    const putA = await fetch(`${baseUrl}/api/session/nickname`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookieA },
+      body: JSON.stringify({ nickname: "raven" }),
+    });
+    expect(putA.status).toBe(200);
+    expect(await putA.json()).toEqual({ nickname: "raven" });
+
+    const getA = await fetch(`${baseUrl}/api/session/nickname`, {
+      headers: { Cookie: cookieA },
+    });
+    expect(getA.status).toBe(200);
+    expect(await getA.json()).toEqual({ nickname: "raven" });
+
+    // User B trying to claim "Raven" gets 409
+    const putB = await fetch(`${baseUrl}/api/session/nickname`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nickname: "Raven" }),
+    });
+    expect(putB.status).toBe(409);
+
+    // User A changing their own casing to "Raven" succeeds with 200
+    const recaseA = await fetch(`${baseUrl}/api/session/nickname`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookieA },
+      body: JSON.stringify({ nickname: "Raven" }),
+    });
+    expect(recaseA.status).toBe(200);
+    expect(await recaseA.json()).toEqual({ nickname: "Raven" });
+  });
+
+  it("clears nickname without deleting recovery_hash or patterns and without creating blank user rows", async () => {
+    // Brand-new user clearing nickname does not create a users row
+    const clearNewRes = await fetch(`${baseUrl}/api/session/nickname`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nickname: "" }),
+    });
+    expect(clearNewRes.status).toBe(200);
+    expect(await clearNewRes.json()).toEqual({ nickname: null });
+    expect(db.users.size).toBe(0);
+
+    // Existing user with saved pattern + recovery code + nickname
+    const saveRes = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: VALID_STATE }),
+    });
+    const cookieA = (saveRes.headers.get("set-cookie") ?? "").split(";")[0];
+
+    const codeRes = await fetch(`${baseUrl}/api/session/recovery-code`, {
+      method: "POST",
+      headers: { Cookie: cookieA },
+    });
+    const { recoveryCode } = (await codeRes.json()) as { recoveryCode: string };
+
+    await fetch(`${baseUrl}/api/session/nickname`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookieA },
+      body: JSON.stringify({ nickname: "Valkyrie" }),
+    });
+
+    const clearRes = await fetch(`${baseUrl}/api/session/nickname`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookieA },
+      body: JSON.stringify({ nickname: "   " }),
+    });
+    expect(clearRes.status).toBe(200);
+    expect(await clearRes.json()).toEqual({ nickname: null });
+
+    // Recovery code and saved patterns are still intact
+    const restoreRes = await fetch(`${baseUrl}/api/session/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.50" },
+      body: JSON.stringify({ recoveryCode }),
+    });
+    expect(restoreRes.status).toBe(200);
+
+    const statesRes = await fetch(`${baseUrl}/api/states`, { headers: { Cookie: cookieA } });
+    const { states } = (await statesRes.json()) as { states: unknown[] };
+    expect(states.length).toBe(1);
+  });
+
+  it("returns 400 for invalid, non-string, or profane nicknames and 429 when rate limited", async () => {
+    const invalidInputs: unknown[] = [123, { a: 1 }, ["foo"], "ab", "admin", "f-u-c-k"];
+    for (const nickname of invalidInputs) {
+      const res = await fetch(`${baseUrl}/api/session/nickname`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.99" },
+        body: JSON.stringify({ nickname }),
+      });
+      expect(res.status).toBe(400);
+    }
+
+    // 4 more requests from 10.0.0.99 reach 10 total; the 11th returns 429
+    for (let i = 0; i < 4; i++) {
+      const okRes = await fetch(`${baseUrl}/api/session/nickname`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.99" },
+        body: JSON.stringify({ nickname: `Player${i}` }),
+      });
+      expect(okRes.status).toBe(200);
+    }
+
+    const limitedRes = await fetch(`${baseUrl}/api/session/nickname`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "10.0.0.99" },
+      body: JSON.stringify({ nickname: "Player11" }),
+    });
+    expect(limitedRes.status).toBe(429);
   });
 });
