@@ -8,6 +8,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   root: path.resolve(__dirname, "src/client"),
   plugins: [tailwindcss()],
+  optimizeDeps: {
+    exclude: ["onnxruntime-web"],
+  },
   build: {
     outDir: path.resolve(__dirname, "dist"),
     emptyOutDir: true,

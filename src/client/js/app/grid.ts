@@ -69,6 +69,7 @@ export interface GridController {
     achievement?: string | null,
     options?: ApplyPatternOptions,
   ) => void;
+  renderStates: (states: readonly number[]) => void;
   serializeState: () => string;
   scheduleCohesionReset: (delayMs: number, onComplete: () => void) => boolean;
   getCells: () => HTMLButtonElement[];
@@ -85,30 +86,33 @@ interface PointerGridPosition {
   cellSize: number;
 }
 
+const SEAM_STROKE_WIDTH_PX = 0.75;
+
 function drawTrianglePath(
   ctx: CanvasRenderingContext2D,
   state: number,
-  x: number,
-  y: number,
-  size: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
 ): void {
   ctx.beginPath();
   if (state === 1) {
-    ctx.moveTo(x, y);
-    ctx.lineTo(x, y + size);
-    ctx.lineTo(x + size, y);
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0, y1);
+    ctx.lineTo(x1, y0);
   } else if (state === 2) {
-    ctx.moveTo(x + size, y);
-    ctx.lineTo(x, y);
-    ctx.lineTo(x + size, y + size);
+    ctx.moveTo(x1, y0);
+    ctx.lineTo(x0, y0);
+    ctx.lineTo(x1, y1);
   } else if (state === 3) {
-    ctx.moveTo(x + size, y + size);
-    ctx.lineTo(x, y + size);
-    ctx.lineTo(x + size, y);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x0, y1);
+    ctx.lineTo(x1, y0);
   } else {
-    ctx.moveTo(x, y + size);
-    ctx.lineTo(x, y);
-    ctx.lineTo(x + size, y + size);
+    ctx.moveTo(x0, y1);
+    ctx.lineTo(x0, y0);
+    ctx.lineTo(x1, y1);
   }
   ctx.closePath();
 }
@@ -239,7 +243,14 @@ export function createGridController({
         const col = i % side;
         const row = Math.floor(i / side);
         glowCtx.fillStyle = rgbaToCss(glow);
-        drawTrianglePath(glowCtx, state, col * cellSize, row * cellSize, cellSize);
+        drawTrianglePath(
+          glowCtx,
+          state,
+          col * cellSize,
+          row * cellSize,
+          (col + 1) * cellSize,
+          (row + 1) * cellSize,
+        );
         glowCtx.fill();
       }
 
@@ -251,7 +262,9 @@ export function createGridController({
       ctx.restore();
     }
 
-    // Draw crisp foreground triangles.
+    // Draw crisp foreground triangles with a hairline same-color stroke to seal subpixel seams.
+    ctx.lineWidth = SEAM_STROKE_WIDTH_PX;
+    ctx.lineJoin = "round";
     for (let i = 0; i < cellStates.length; i++) {
       const state = cellStates[i];
       if (state <= 0) continue;
@@ -259,9 +272,19 @@ export function createGridController({
       const col = i % side;
       const row = Math.floor(i / side);
       const color = displayedColors[i];
-      ctx.fillStyle = color ? rgbaToCss(color) : DEFAULT_TRIANGLE_COLOR;
-      drawTrianglePath(ctx, state, col * cellSize, row * cellSize, cellSize);
+      const fillCss = color ? rgbaToCss(color) : DEFAULT_TRIANGLE_COLOR;
+      ctx.fillStyle = fillCss;
+      ctx.strokeStyle = fillCss;
+      drawTrianglePath(
+        ctx,
+        state,
+        col * cellSize,
+        row * cellSize,
+        (col + 1) * cellSize,
+        (row + 1) * cellSize,
+      );
       ctx.fill();
+      ctx.stroke();
     }
 
     if (hasActiveTransition) {
@@ -646,6 +669,16 @@ export function createGridController({
     updateSynergy(false, false);
   }
 
+  function renderStates(states: readonly number[]): void {
+    if (states.length !== cellElements.length) return;
+    cancelCohesionReset();
+    setReadOnlyMode(false);
+    for (let i = 0; i < states.length; i++) {
+      applyCellStateByIndex(i, states[i], false);
+    }
+    updateSynergy(false, false);
+  }
+
   function focusTopLeftCell(): void {
     cellElements[0]?.focus({ preventScroll: true });
   }
@@ -827,6 +860,7 @@ export function createGridController({
     buildGrid,
     clearGrid,
     applyPatternString,
+    renderStates,
     serializeState,
     scheduleCohesionReset,
     getCells,

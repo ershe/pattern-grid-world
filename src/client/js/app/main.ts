@@ -9,6 +9,7 @@ import { BLACKOUT_HOLD_MS, PULSE_DURATION_MS } from "./constants.ts";
 import { createGridController, type GridController } from "./grid.ts";
 import { createLeaderboardController, type LeaderboardController } from "./leaderboard.ts";
 import { createMobileNavController } from "./mobile-nav.ts";
+import { createMlArena } from "../ml/arena.ts";
 import { createPatternsDrawer, type PatternsDrawer } from "./patterns-drawer.ts";
 import { createStatsController, formatDuration } from "./stats.ts";
 import { createStatusToast } from "./status-toast.ts";
@@ -272,3 +273,47 @@ const clearConfirm = createClearConfirmHandler({
 clearButton.addEventListener("click", () => clearConfirm.trigger());
 
 refreshButton.addEventListener("click", () => window.location.reload());
+
+const aiGrowButton = requireElement<HTMLButtonElement>("ai-grow");
+let activeNcaController: AbortController | null = null;
+
+aiGrowButton.addEventListener("click", async () => {
+  activeNcaController?.abort();
+  activeNcaController = new AbortController();
+  const currentGridSize = grid.getCurrentSide();
+
+  try {
+    const { growPattern } = await import("../ml/generator-nca.ts");
+    const result = await growPattern({
+      gridSize: currentGridSize,
+      steps: 24,
+      seedMode: "random",
+      stepDelayMs: 40,
+      signal: activeNcaController.signal,
+      onStep: (states) => {
+        grid.renderStates(states);
+      },
+    });
+    if (!result.aborted) {
+      setStatus("AI pattern grown.");
+    }
+  } catch (err: unknown) {
+    if (activeNcaController.signal.aborted) return;
+    const message = err instanceof Error ? err.message : "Failed to load AI growth model.";
+    setStatus(message, true);
+  }
+});
+
+createMlArena({
+  dialog: requireElement<HTMLDialogElement>("ml-arena-dialog"),
+  openButton: requireElement<HTMLButtonElement>("open-arena"),
+  closeButton: requireElement<HTMLButtonElement>("close-ml-arena"),
+  candidateAButton: requireElement<HTMLButtonElement>("ml-arena-vote-a"),
+  candidateBButton: requireElement<HTMLButtonElement>("ml-arena-vote-b"),
+  candidateAContainer: requireElement<HTMLElement>("ml-arena-board-a"),
+  candidateBContainer: requireElement<HTMLElement>("ml-arena-board-b"),
+  skipButton: requireElement<HTMLButtonElement>("ml-arena-skip"),
+  counterElement: requireElement<HTMLElement>("ml-arena-counter"),
+  getGridSize: () => grid.getCurrentSide(),
+  onStatus: setStatus,
+});

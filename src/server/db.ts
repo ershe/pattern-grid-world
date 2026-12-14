@@ -38,6 +38,22 @@ export interface SpeedLeaderboardRow {
   points: number | null;
 }
 
+export type MlFeedbackStage = 1 | 2 | 3;
+export type MlFeedbackWinner = "A" | "B";
+
+export interface RecordMlFeedbackInput {
+  stage: MlFeedbackStage;
+  gridSize: number;
+  candidateA: readonly number[];
+  candidateB: readonly number[];
+  winner: MlFeedbackWinner;
+}
+
+export interface RecordMlFeedbackResult {
+  id: number;
+  created_at: string;
+}
+
 const CREATE_STATE_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS statetb (
     id SERIAL PRIMARY KEY,
@@ -80,6 +96,29 @@ const CREATE_USER_POINTS_INDEX_SQL = `
 const CREATE_SPEED_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_statetb_speed
   ON statetb (achievement, grid_size, duration_ms ASC, triggers ASC)
+`;
+
+const CREATE_ML_FEEDBACK_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS ml_feedback (
+    id SERIAL PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    stage SMALLINT NOT NULL CHECK (stage IN (1, 2, 3)), -- 1 = monochrome, 2 = grayscale, 3 = color
+    grid_size SMALLINT NOT NULL CHECK (grid_size > 0),
+    candidate_a JSONB NOT NULL,       -- Stage 1: flat int array [0..3] of length N*N
+    candidate_b JSONB NOT NULL,
+    winner CHAR(1) NOT NULL CHECK (winner IN ('A', 'B')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )
+`;
+
+const CREATE_ML_FEEDBACK_INDEX_SQL = `
+  CREATE INDEX IF NOT EXISTS idx_ml_feedback_stage_created
+  ON ml_feedback (stage, created_at DESC)
+`;
+const INSERT_ML_FEEDBACK_SQL = `
+  INSERT INTO ml_feedback (user_id, stage, grid_size, candidate_a, candidate_b, winner)
+  VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)
+  RETURNING id, created_at::text AS created_at
 `;
 
 export const DEFAULT_LIST_LIMIT = 100;
@@ -210,6 +249,8 @@ export async function initSchema(db: DbClient): Promise<void> {
   await db.query(CREATE_USER_INDEX_SQL);
   await db.query(CREATE_USER_POINTS_INDEX_SQL);
   await db.query(CREATE_SPEED_INDEX_SQL);
+  await db.query(CREATE_ML_FEEDBACK_TABLE_SQL);
+  await db.query(CREATE_ML_FEEDBACK_INDEX_SQL);
   await backfillDiodeVectors(db);
 }
 
@@ -300,6 +341,41 @@ export async function createState(
     JSON.stringify(resolvedVectors),
   ])) as Array<{ id: number }>;
   return { id: rows[0].id };
+}
+
+/**
+ * Records a pairwise user preference vote for an ML-generated candidate pair.
+ */
+export async function recordMlFeedback(
+  db: DbClient,
+  userId: string,
+  { stage, gridSize, candidateA, candidateB, winner }: RecordMlFeedbackInput,
+): Promise<RecordMlFeedbackResult> {
+  if (stage !== 1 && stage !== 2 && stage !== 3) {
+    throw new Error(`Invalid ML feedback stage: ${String(stage)}`);
+  }
+  if (!Number.isInteger(gridSize) || gridSize <= 0) {
+    throw new Error(`Invalid ML feedback gridSize: ${String(gridSize)}`);
+  }
+  const expectedLength = gridSize * gridSize;
+  if (candidateA.length !== expectedLength || candidateB.length !== expectedLength) {
+    throw new Error(
+      `Candidate arrays must each have length ${expectedLength} for gridSize ${gridSize}.`,
+    );
+  }
+  if (winner !== "A" && winner !== "B") {
+    throw new Error(`Invalid ML feedback winner: ${String(winner)}`);
+  }
+
+  const rows = (await db.query(INSERT_ML_FEEDBACK_SQL, [
+    userId,
+    stage,
+    gridSize,
+    JSON.stringify(candidateA),
+    JSON.stringify(candidateB),
+    winner,
+  ])) as Array<RecordMlFeedbackResult>;
+  return rows[0];
 }
 
 function clampLeaderboardLimit(limit: number): number {

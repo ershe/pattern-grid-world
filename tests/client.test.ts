@@ -14,6 +14,8 @@ import { createGridController } from "../src/client/js/app/grid.ts";
 import { createMobileNavController } from "../src/client/js/app/mobile-nav.ts";
 import { createStatsController } from "../src/client/js/app/stats.ts";
 import { createStatusToast } from "../src/client/js/app/status-toast.ts";
+import { createMlArena, renderMonochromeGridSvg } from "../src/client/js/ml/arena.ts";
+import { createSeedState, decodeStateToGrid } from "../src/client/js/ml/generator-nca.ts";
 
 describe("createStatsController (jsdom)", () => {
   beforeEach(() => {
@@ -520,5 +522,99 @@ describe("createActionsMenuController (jsdom)", () => {
     expect(menu.isOpen()).toBe(true);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(menu.isOpen()).toBe(false);
+  });
+});
+
+describe("createMlArena (jsdom)", () => {
+  it("renders pure white monochrome SVG triangles, submits A/B votes via click or arrow keys, and skips without saving", async () => {
+    document.body.innerHTML = `
+      <button id="open-arena" type="button">Arena</button>
+      <dialog id="ml-arena-dialog">
+        <span id="ml-arena-counter">0 rated</span>
+        <button id="close-ml-arena" type="button">Close</button>
+        <button id="ml-arena-vote-a" type="button"><div id="ml-arena-board-a"></div></button>
+        <button id="ml-arena-vote-b" type="button"><div id="ml-arena-board-b"></div></button>
+        <button id="ml-arena-skip" type="button">Skip</button>
+      </dialog>
+    `;
+
+    const svg = renderMonochromeGridSvg([0, 1, 2, 3], 2);
+    const polys = svg.querySelectorAll("polygon");
+    expect(polys).toHaveLength(4);
+    expect(polys[0].getAttribute("fill")).toBe("#ffffff");
+
+    const submitFeedback = vi.fn().mockResolvedValue({ ok: true, id: 1 });
+    let pairCounter = 0;
+    const generatePair = vi.fn(async () => {
+      pairCounter++;
+      const a = new Array<number>(16).fill(pairCounter % 4);
+      const b = new Array<number>(16).fill((pairCounter + 1) % 4);
+      return [a, b] as [number[], number[]];
+    });
+
+    const arena = createMlArena({
+      dialog: document.getElementById("ml-arena-dialog") as HTMLDialogElement,
+      openButton: document.getElementById("open-arena") as HTMLButtonElement,
+      closeButton: document.getElementById("close-ml-arena") as HTMLButtonElement,
+      candidateAButton: document.getElementById("ml-arena-vote-a") as HTMLButtonElement,
+      candidateBButton: document.getElementById("ml-arena-vote-b") as HTMLButtonElement,
+      candidateAContainer: document.getElementById("ml-arena-board-a")!,
+      candidateBContainer: document.getElementById("ml-arena-board-b")!,
+      skipButton: document.getElementById("ml-arena-skip") as HTMLButtonElement,
+      counterElement: document.getElementById("ml-arena-counter")!,
+      getGridSize: () => 4,
+      submitFeedback,
+      generatePair,
+    });
+
+    await arena.open();
+    expect(generatePair).toHaveBeenCalledTimes(1);
+    expect(document.getElementById("ml-arena-board-a")?.querySelectorAll("polygon")).toHaveLength(16);
+
+    // Click Candidate A -> submits vote A and immediately loads next pair
+    (document.getElementById("ml-arena-vote-a") as HTMLButtonElement).click();
+    await Promise.resolve();
+    expect(submitFeedback).toHaveBeenCalledTimes(1);
+    expect(submitFeedback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ stage: 1, gridSize: 4, winner: "A" }),
+    );
+    expect(arena.getRatedCount()).toBe(1);
+    expect(document.getElementById("ml-arena-counter")?.textContent).toBe("1 rated");
+    expect(generatePair).toHaveBeenCalledTimes(2);
+
+    // ArrowRight -> submits vote B and immediately loads next pair
+    document
+      .getElementById("ml-arena-dialog")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    await Promise.resolve();
+    expect(submitFeedback).toHaveBeenCalledTimes(2);
+    expect(submitFeedback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ stage: 1, gridSize: 4, winner: "B" }),
+    );
+    expect(arena.getRatedCount()).toBe(2);
+    expect(generatePair).toHaveBeenCalledTimes(3);
+
+    // Skip -> loads new pair without calling submitFeedback
+    (document.getElementById("ml-arena-skip") as HTMLButtonElement).click();
+    await Promise.resolve();
+    expect(submitFeedback).toHaveBeenCalledTimes(2);
+    expect(generatePair).toHaveBeenCalledTimes(4);
+  });
+
+  it("creates 16-channel seed tensors and decodes 0..3 logits to 1..4 app states", () => {
+    const seed = createSeedState(4, "center");
+    expect(seed).toBeInstanceOf(Float32Array);
+    expect(seed.length).toBe(16 * 16);
+    // Center 2x2 cells in 4x4 are indices 5, 6, 9, 10
+    expect(seed[5]).toBe(1.0);
+    expect(seed[0]).toBe(0);
+
+    const logits = new Float32Array(16 * 4);
+    // Cell 0 -> channel 0 (state 1), Cell 1 -> channel 1 (state 2), Cell 2 -> channel 2 (state 3), Cell 3 -> channel 3 (state 4)
+    logits[0 * 4 + 0] = 0.9;
+    logits[1 * 4 + 1] = 0.9;
+    logits[2 * 4 + 2] = 0.9;
+    logits[3 * 4 + 3] = 0.9;
+    expect(decodeStateToGrid(logits, 2)).toEqual([1, 2, 3, 4]);
   });
 });

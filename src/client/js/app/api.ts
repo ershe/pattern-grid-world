@@ -47,6 +47,14 @@ export interface LeaderboardResponse {
   leaderboard: Array<PointsLeaderboardEntry | SpeedLeaderboardEntry>;
 }
 
+export interface MlFeedbackPayload {
+  stage: 1 | 2 | 3;
+  gridSize: number;
+  candidateA: number[];
+  candidateB: number[];
+  winner: "A" | "B";
+}
+
 interface ErrorResponse {
   error?: string;
 }
@@ -78,6 +86,21 @@ export async function fetchSavedPatterns(): Promise<PatternEntry[]> {
   }
   const data = (await response.json()) as { states?: unknown };
   return Array.isArray(data.states) ? (data.states as PatternEntry[]) : [];
+}
+
+export async function submitMlFeedbackRequest(payload: MlFeedbackPayload): Promise<unknown> {
+  const response = await fetch("/api/ml/feedback", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, "Failed to submit ML feedback."));
+  }
+
+  return response.json();
 }
 
 export async function generateRecoveryCode(): Promise<string> {

@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 process.env.SESSION_SECRET = "0".repeat(64);
 
 import { createApp } from "../src/server/app.ts";
-import { backfillDiodeVectors, openDatabase, type DbClient } from "../src/server/db.ts";
+import {
+  backfillDiodeVectors,
+  initSchema,
+  openDatabase,
+  recordMlFeedback,
+  type DbClient,
+} from "../src/server/db.ts";
 import { normalizeNickname, validateNickname } from "../src/server/nickname.ts";
 import { validateStatePayload } from "../src/server/routes.ts";
 import {
@@ -33,6 +39,17 @@ interface InMemoryRow {
   diode_vectors: unknown;
 }
 
+interface InMemoryMlFeedbackRow {
+  id: number;
+  user_id: string;
+  stage: number;
+  grid_size: number;
+  candidate_a: number[];
+  candidate_b: number[];
+  winner: string;
+  created_at: string;
+}
+
 interface InMemoryUser {
   recoveryHash: string | null;
   nickname: string | null;
@@ -41,16 +58,45 @@ interface InMemoryUser {
 /**
  * In-memory query stub matching Neon's `sql.query(text, params)` interface for tests.
  */
-function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser>; rows: InMemoryRow[] } {
+function createInMemoryNeonDb(): DbClient & {
+  users: Map<string, InMemoryUser>;
+  rows: InMemoryRow[];
+  mlFeedback: InMemoryMlFeedbackRow[];
+} {
   const rows: InMemoryRow[] = [];
+  const mlFeedback: InMemoryMlFeedbackRow[] = [];
   const users = new Map<string, InMemoryUser>();
   let nextId = 1;
+  let nextFeedbackId = 1;
 
   return {
     users,
     rows,
+    mlFeedback,
     async query(sql: string, params: unknown[] = []) {
       const trimmed = sql.trim();
+      if (trimmed.startsWith("INSERT INTO ml_feedback")) {
+        const [userId, stage, gridSize, candidateAJson, candidateBJson, winner] = params as [
+          string,
+          number,
+          number,
+          string,
+          string,
+          string,
+        ];
+        const feedbackRow: InMemoryMlFeedbackRow = {
+          id: nextFeedbackId++,
+          user_id: userId,
+          stage,
+          grid_size: gridSize,
+          candidate_a: JSON.parse(candidateAJson) as number[],
+          candidate_b: JSON.parse(candidateBJson) as number[],
+          winner,
+          created_at: FIXED_DATE.toISOString(),
+        };
+        mlFeedback.push(feedbackRow);
+        return [{ id: feedbackRow.id, created_at: feedbackRow.created_at }];
+      }
       if (trimmed.startsWith("SELECT id, state FROM statetb WHERE diode_vectors IS NULL")) {
         return rows
           .filter((row) => row.diode_vectors === null)
@@ -247,7 +293,11 @@ function createInMemoryNeonDb(): DbClient & { users: Map<string, InMemoryUser>; 
       }
       throw new Error(`Unsupported test SQL: ${sql}`);
     },
-  } as unknown as DbClient & { users: Map<string, InMemoryUser>; rows: InMemoryRow[] };
+  } as unknown as DbClient & {
+    users: Map<string, InMemoryUser>;
+    rows: InMemoryRow[];
+    mlFeedback: InMemoryMlFeedbackRow[];
+  };
 }
 
 describe("openDatabase", () => {
@@ -1127,5 +1177,173 @@ describe("API integration (/api/leaderboard)", () => {
       null,
       null,
     ]);
+  });
+
+  it("initSchema creates the ml_feedback table and stage_created index", async () => {
+    const executedSql: string[] = [];
+    const spyDb = {
+      async query(sql: string) {
+        executedSql.push(sql);
+        return [];
+      },
+    } as unknown as DbClient;
+
+    await initSchema(spyDb);
+
+    expect(executedSql.some((sql) => sql.includes("CREATE TABLE IF NOT EXISTS ml_feedback"))).toBe(true);
+    expect(executedSql.some((sql) => sql.includes("CREATE INDEX IF NOT EXISTS idx_ml_feedback_stage_created"))).toBe(true);
+  });
+
+  it("recordMlFeedback inserts parameterized feedback and returns id and created_at", async () => {
+    let capturedSql = "";
+    let capturedParams: unknown[] = [];
+    const spyDb = {
+      async query(sql: string, params: unknown[] = []) {
+        capturedSql = sql;
+        capturedParams = params;
+        return [{ id: 42, created_at: "2026-12-14T02:15:00.000Z" }];
+      },
+    } as unknown as DbClient;
+
+    const candidateA = new Array<number>(16).fill(0);
+    const candidateB = new Array<number>(16).fill(1);
+    const result = await recordMlFeedback(spyDb, "user-123", {
+      stage: 1,
+      gridSize: 4,
+      candidateA,
+      candidateB,
+      winner: "A",
+    });
+
+    expect(capturedSql).toContain("INSERT INTO ml_feedback");
+    expect(capturedSql).toContain("created_at::text AS created_at");
+    expect(capturedParams).toEqual([
+      "user-123",
+      1,
+      4,
+      JSON.stringify(candidateA),
+      JSON.stringify(candidateB),
+      "A",
+    ]);
+    expect(result).toEqual({ id: 42, created_at: "2026-12-14T02:15:00.000Z" });
+
+    await expect(
+      recordMlFeedback(spyDb, "user-123", {
+        stage: 1,
+        gridSize: 4,
+        candidateA: [0, 1],
+        candidateB,
+        winner: "A",
+      }),
+    ).rejects.toThrow(/length 16/);
+  });
+});
+
+describe("API integration (/api/ml/feedback)", () => {
+  let db: DbClient & { mlFeedback: InMemoryMlFeedbackRow[] };
+  let server: Server;
+  let baseUrl: string;
+
+  beforeEach(async () => {
+    db = createInMemoryNeonDb();
+    const app = createApp({ db, getNow: () => FIXED_DATE });
+
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, () => {
+        const { port } = server.address() as AddressInfo;
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  });
+
+  it("persists valid Stage 1 ML feedback with HttpOnly session userId and returns 201", async () => {
+    const candidateA = new Array<number>(16).fill(0);
+    const candidateB = new Array<number>(16).fill(3);
+
+    const res = await fetch(`${baseUrl}/api/ml/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        stage: 1,
+        gridSize: 4,
+        candidateA,
+        candidateB,
+        winner: "B",
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { ok: boolean; id: number };
+    expect(body).toEqual({ ok: true, id: 1 });
+    expect(res.headers.get("set-cookie")).toMatch(/sid=/);
+    expect(db.mlFeedback).toHaveLength(1);
+    expect(db.mlFeedback[0].winner).toBe("B");
+    expect(db.mlFeedback[0].stage).toBe(1);
+    expect(db.mlFeedback[0].grid_size).toBe(4);
+  });
+
+  it("rejects invalid stage, gridSize, winner, candidate values, and identical candidates", async () => {
+    const validA = new Array<number>(16).fill(0);
+    const validB = new Array<number>(16).fill(1);
+
+    const invalidPayloads = [
+      { stage: 4, gridSize: 4, candidateA: validA, candidateB: validB, winner: "A" },
+      { stage: 1, gridSize: 3, candidateA: new Array(9).fill(0), candidateB: new Array(9).fill(1), winner: "A" },
+      { stage: 1, gridSize: 17, candidateA: new Array(289).fill(0), candidateB: new Array(289).fill(1), winner: "A" },
+      { stage: 1, gridSize: 4, candidateA: validA, candidateB: validB, winner: "C" },
+      { stage: 1, gridSize: 4, candidateA: [0, 1], candidateB: validB, winner: "A" },
+      { stage: 1, gridSize: 4, candidateA: [4, ...validA.slice(1)], candidateB: validB, winner: "A" },
+      { stage: 1, gridSize: 4, candidateA: validA, candidateB: [...validA], winner: "A" },
+    ];
+
+    for (const payload of invalidPayloads) {
+      const res = await fetch(`${baseUrl}/api/ml/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      expect(res.status).toBe(400);
+    }
+    expect(db.mlFeedback).toHaveLength(0);
+  });
+
+  it("rate limits ML feedback votes after 60 requests per 60 seconds per IP", async () => {
+    const candidateA = new Array<number>(16).fill(0);
+    const candidateB = new Array<number>(16).fill(2);
+
+    for (let i = 0; i < 60; i++) {
+      const res = await fetch(`${baseUrl}/api/ml/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stage: 1,
+          gridSize: 4,
+          candidateA,
+          candidateB,
+          winner: "A",
+        }),
+      });
+      expect(res.status).toBe(201);
+    }
+
+    const throttled = await fetch(`${baseUrl}/api/ml/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        stage: 1,
+        gridSize: 4,
+        candidateA,
+        candidateB,
+        winner: "A",
+      }),
+    });
+    expect(throttled.status).toBe(429);
   });
 });

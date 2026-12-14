@@ -3,7 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import type { DbClient } from "./db.ts";
-import { createLeaderboardRouter, createSessionRouter, createStatesRouter } from "./routes.ts";
+import {
+  createLeaderboardRouter,
+  createMlRouter,
+  createSessionRouter,
+  createStatesRouter,
+} from "./routes.ts";
 import { sessionMiddleware } from "./session.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -35,6 +40,7 @@ export function createApp({
   app.use("/api", sessionMiddleware);
   app.use("/api/states", createStatesRouter({ db, getNow }));
   app.use("/api/session", createSessionRouter({ db, getNow }));
+  app.use("/api/ml", createMlRouter({ db, getNow }));
 
   // Keep error responses generic so internal paths or stack traces never leak to clients.
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

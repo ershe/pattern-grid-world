@@ -4,7 +4,8 @@ import * as symmetryIndex from "../src/client/js/symmetry/index.ts";
 import {
   SYMMETRY_SPECS,
   calculateSymmetryPoints,
-  computeGridCircuit,
+  countCornerTouches,
+  countNegativePoints,
   detectGridCohesion,
   evaluateGridSynergy,
   generateSymmetricGrid,
@@ -12,212 +13,199 @@ import {
   type PointSymmetryKind,
 } from "../src/client/js/symmetry/index.ts";
 
-describe("evaluateGridSynergy", () => {
-  it("always produces a Norse color for non-empty cells and null for empty cells", () => {
+function parseHsl(hsl: string | undefined): { hue: number; sat: number; light: number } {
+  const match = hsl?.match(/^hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)$/);
+  if (!match) throw new Error(`Expected hsl() string, got ${hsl}`);
+  return { hue: Number(match[1]), sat: Number(match[2]), light: Number(match[3]) };
+}
+
+function parseGlowAlpha(hsla: string | undefined): number {
+  const match = hsla?.match(/^hsla\(\d+,\s*\d+%,\s*\d+%,\s*(\d+(?:\.\d+)?)\)$/);
+  if (!match) throw new Error(`Expected hsla() string, got ${hsla}`);
+  return Number(match[1]);
+}
+
+describe("evaluateGridSynergy (Structure-First)", () => {
+  it("removes deleted Norse, ladder, global-circuit, and VICTORY_HUES exports", () => {
+    expect("VICTORY_HUES" in symmetryIndex).toBe(false);
+    expect("NORSE_THEMES" in symmetryIndex).toBe(false);
+    expect("HARMONIC_LADDER_SPECS" in symmetryIndex).toBe(false);
+    expect("computeGridCircuit" in symmetryIndex).toBe(false);
+  });
+
+  it("returns null for empty cells and Structure-First HSL/HSLA for active cells", () => {
     const result = evaluateGridSynergy([1, 0, 0, 0, 0, 0], 3);
-    expect(result[0]).toBeTruthy();
-    expect(result[0]?.name).toMatch(/Ginnungagap/);
-    expect(result[0]?.color).toMatch(/^hsl\(/);
+    expect(result[0]).toEqual({
+      name: "Lone Tile",
+      color: expect.stringMatching(/^hsl\(215, 28%, \d+%\)$/),
+      glow: expect.stringMatching(/^hsla\(215, 28%, \d+%, \d+(?:\.\d+)?\)$/),
+    });
     expect(result[1]).toBeNull();
   });
 
-  it("accounts for negative space between sheltered and deep-void cells", () => {
-    const deepVoid = evaluateGridSynergy([1, 0, 0, 0], 2);
-    const sheltered = evaluateGridSynergy([4, 1, 0, 1], 2);
+  it("recognizes both CW and CCW 2x2 Pinwheels (hue 268) despite 0 flat-edge links", () => {
+    const cwPinwheel = [
+      2, 3, 0,
+      1, 4, 0,
+      0, 0, 0,
+    ];
+    const ccwPinwheel = [
+      4, 1, 0,
+      3, 2, 0,
+      0, 0, 0,
+    ];
 
-    expect(deepVoid[0]).toBeTruthy();
-    expect(sheltered[1]).toBeTruthy();
-    expect(deepVoid[0]?.name).toMatch(/Ginnungagap/);
-    expect(sheltered[1]?.name).toMatch(/Ymir's Bone/);
-    expect(deepVoid[0]?.color).not.toBe(sheltered[1]?.color);
-  });
+    const cwResult = evaluateGridSynergy(cwPinwheel, 3);
+    const ccwResult = evaluateGridSynergy(ccwPinwheel, 3);
 
-  it("assigns distinct Norse pair names for different orientation combinations", () => {
-    const huginn = evaluateGridSynergy([2, 1, 0, 0], 4);
-    const muninn = evaluateGridSynergy([3, 4, 0, 0], 4);
-    const skoll = evaluateGridSynergy([4, 0, 1, 0], 2);
-    const hati = evaluateGridSynergy([3, 0, 2, 0], 2);
-    const serpent = evaluateGridSynergy([2, 4, 0, 0], 4);
-
-    expect(huginn[0]?.name).toMatch(/Huginn's Wing/);
-    expect(muninn[0]?.name).toMatch(/Muninn's Tide/);
-    expect(skoll[0]?.name).toMatch(/Sköll's Pursuit/);
-    expect(hati[0]?.name).toMatch(/Hati's Howl/);
-    expect(serpent[0]?.name).toMatch(/Jörmungandr/);
-  });
-
-  it("ripples changes in one corner to every other active triangle across the grid", () => {
-    // Two completely disconnected triangles at opposite corners (0 and 23) of a 6x4 grid
-    const initial = new Array<number>(24).fill(0);
-    initial[0] = 1;
-    initial[23] = 3;
-
-    const before = evaluateGridSynergy(initial, 6);
-    expect(before[23]).toBeTruthy();
-
-    // Change only corner 0 from state 1 to state 2 (or add another component at 1)
-    const rotated = [...initial];
-    rotated[0] = 2;
-    const afterRotate = evaluateGridSynergy(rotated, 6);
-    expect(afterRotate[23]).toBeTruthy();
-
-    // Opposite corner (23) must change its color due to global circuit resonance
-    expect(before[23]?.color).not.toBe(afterRotate[23]?.color);
-
-    // Adding a component at idx 2 also shifts corner 23's color via continuous circuit resonance
-    const added = [...initial];
-    added[2] = 2;
-    const afterAdd = evaluateGridSynergy(added, 6);
-    expect(afterAdd[23]).toBeTruthy();
-    expect(before[23]?.color).not.toBe(afterAdd[23]?.color);
-  });
-
-  it("ripples across 5+ cell clusters between Bifröst and Yggdrasil Crown when a corner changes", () => {
-    const yggdrasilStates = new Array<number>(18).fill(0);
-    yggdrasilStates[0] = 3;
-    yggdrasilStates[1] = 4;
-    yggdrasilStates[6] = 2;
-    yggdrasilStates[7] = 4;
-    yggdrasilStates[13] = 1;
-
-    const crown = evaluateGridSynergy(yggdrasilStates, 6);
-    expect(crown[0]?.name).toMatch(/Yggdrasil Crown/);
-
-    const bifrostStates = [...yggdrasilStates];
-    bifrostStates[13] = 2;
-    const bridge = evaluateGridSynergy(bifrostStates, 6);
-    expect(bridge[0]?.name).toMatch(/Bifröst/);
-    expect(crown[0]?.color).not.toBe(bridge[0]?.color);
-  });
-
-  it("removes VICTORY_HUES from symmetry exports", () => {
-    expect("VICTORY_HUES" in symmetryIndex).toBe(false);
-  });
-
-  it("computes continuous bounded globalHueOffset without wrap-around jumps", () => {
-    expect(computeGridCircuit(new Array<number>(16).fill(0), 4).globalHueOffset).toBe(0);
-
-    const grid = new Array<number>(16).fill(1);
-    let prevOffset = computeGridCircuit(grid, 4).globalHueOffset;
-    expect(prevOffset).toBeGreaterThanOrEqual(-15);
-    expect(prevOffset).toBeLessThanOrEqual(15);
-
-    for (let i = 0; i < grid.length; i++) {
-      grid[i] = 3;
-      const nextOffset = computeGridCircuit(grid, 4).globalHueOffset;
-      expect(nextOffset).toBeGreaterThanOrEqual(-15);
-      expect(nextOffset).toBeLessThanOrEqual(15);
-      expect(Math.abs(nextOffset - prevOffset)).toBeLessThanOrEqual(10);
-      prevOffset = nextOffset;
+    for (const idx of [0, 1, 3, 4]) {
+      expect(cwResult[idx]?.name).toBe("Pinwheel");
+      expect(parseHsl(cwResult[idx]?.color).hue).toBe(268);
+      expect(ccwResult[idx]?.name).toBe("Pinwheel");
+      expect(parseHsl(ccwResult[idx]?.color).hue).toBe(268);
     }
   });
 
-  it("scopes step-ladders to 5+ cell orthogonal regions and keeps disconnected 1-4 cell regions on Path B", () => {
-    const parseHsl = (hsl: string | undefined): { hue: number; sat: number; light: number } => {
-      const match = hsl?.match(/^hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)$/);
-      if (!match) throw new Error(`Expected hsl() string, got ${hsl}`);
-      return { hue: Number(match[1]), sat: Number(match[2]), light: Number(match[3]) };
-    };
-
-    // Full 4x4 {1, 3} weave: all 16 cells form one orthogonal region -> single-hue Glacier Ladder
-    const fullWeave = [
-      3, 1, 3, 1,
-      1, 3, 1, 3,
-      3, 1, 3, 1,
-      1, 3, 1, 3,
+  it("recognizes 2x2 hollow Void Diamond ([1, 2 / 4, 3]) as hue 345", () => {
+    const voidDiamond = [
+      1, 2, 0,
+      4, 3, 0,
+      0, 0, 0,
     ];
-    const fullThemes = evaluateGridSynergy(fullWeave, 4);
-    const fullColors = fullThemes.map((t) => parseHsl(t?.color));
-    expect(new Set(fullColors.map((c) => c.hue)).size).toBe(1);
-    expect(fullThemes[0]?.name).toMatch(/Bifröst — Glacier Ladder/);
-    expect(fullColors[0].light).toBeLessThan(fullColors[15].light);
+    const result = evaluateGridSynergy(voidDiamond, 3);
 
-    // 5-cell {1, 3} orthogonal region in top-left + disconnected 1-cell (15) and 2-cell pair (10, 11)
-    // Plus a 3rd orientation (state 2) at index 15 does not break the {1, 3} region's ladder
-    const splitGrid = [
-      3, 1, 3, 0,
-      1, 3, 0, 0,
-      0, 0, 0, 0,
-      3, 1, 0, 2,
-    ];
-    const splitThemes = evaluateGridSynergy(splitGrid, 4);
-    expect(splitThemes[0]?.name).toMatch(/Bifröst — Glacier Ladder/);
-    expect(splitThemes[4]?.name).toMatch(/Bifröst — Glacier Ladder/);
-    // Disconnected 2-cell pair (12, 13) and lone cell (15) stay on Path B
-    expect(splitThemes[12]?.name).toMatch(/Jörmungandr/);
-    expect(splitThemes[15]?.name).toMatch(/Niflheim/);
+    for (const idx of [0, 1, 3, 4]) {
+      expect(result[idx]?.name).toBe("Void Diamond");
+      expect(parseHsl(result[idx]?.color).hue).toBe(345);
+    }
   });
 
-  it("applies orientation-aware ladder axes and per-spec lightness bounds for all 6 two-orientation masks", () => {
-    const parseLight = (hsl: string | undefined): number => {
-      const match = hsl?.match(/^hsl\(\d+,\s*\d+%,\s*(\d+)%\)$/);
-      if (!match) throw new Error(`Expected hsl() string, got ${hsl}`);
-      return Number(match[1]);
-    };
+  it("assigns Structure-First hues across flat-edge cluster sizes 1, 2, 3-4, and 5+", () => {
+    // Lone Tile (size 1): hue 215
+    const lone = evaluateGridSynergy([1, 0, 0, 0], 2);
+    expect(lone[0]?.name).toBe("Lone Tile");
+    expect(parseHsl(lone[0]?.color).hue).toBe(215);
 
-    // {2, 4} antiDiag: 5-cell region + disconnected 3rd orientation (state 1) at idx 15
-    const antiDiagGrid = [
-      4, 2, 4, 2,
-      2, 4, 0, 0,
+    // Pair (size 2): hue 188
+    const pair = evaluateGridSynergy([2, 1, 0, 0], 2);
+    expect(pair[0]?.name).toBe("Pair");
+    expect(parseHsl(pair[0]?.color).hue).toBe(188);
+
+    // Solid Diamond (size 4): [3, 4 / 2, 1] -> Motif, hue 158
+    const solidDiamond = [
+      3, 4, 0,
+      2, 1, 0,
+      0, 0, 0,
+    ];
+    const motif = evaluateGridSynergy(solidDiamond, 3);
+    for (const idx of [0, 1, 3, 4]) {
+      expect(motif[idx]?.name).toBe("Motif");
+      expect(parseHsl(motif[idx]?.color).hue).toBe(158);
+    }
+
+    // Structure (size >= 5): 5 connected cells -> hue 38
+    const structureGrid = [
+      3, 1, 0, 0,
+      1, 0, 0, 0,
       0, 0, 0, 0,
-      0, 0, 0, 1,
-    ];
-    const antiDiagThemes = evaluateGridSynergy(antiDiagGrid, 4);
-    expect(antiDiagThemes[0]?.name).toMatch(/Aurora Ladder/);
-    expect(parseLight(antiDiagThemes[3]?.color)).toBeLessThan(parseLight(antiDiagThemes[0]?.color));
-    expect(parseLight(antiDiagThemes[0]?.color)).toBeLessThan(parseLight(antiDiagThemes[4]?.color));
-    expect(antiDiagThemes[15]?.name).toMatch(/Ginnungagap/);
-
-    // {1, 2} vertical: top-to-bottom (row) + disconnected state 3 at idx 15
-    const verticalNorth = [
-      2, 1, 0, 0,
-      2, 1, 0, 0,
-      2, 0, 0, 0,
-      2, 1, 0, 3,
-    ];
-    const verticalNorthThemes = evaluateGridSynergy(verticalNorth, 4);
-    expect(verticalNorthThemes[0]?.name).toMatch(/Frost Ladder/);
-    expect(parseLight(verticalNorthThemes[0]?.color)).toBe(34);
-    expect(parseLight(verticalNorthThemes[4]?.color)).toBeGreaterThan(parseLight(verticalNorthThemes[0]?.color));
-    expect(parseLight(verticalNorthThemes[12]?.color)).toBe(72);
-
-    // {3, 4} vertical: Astral starts at L = 40% and ends at L = 76%
-    const verticalSouth = [
-      3, 4, 0, 0,
-      3, 4, 0, 0,
-      3, 0, 0, 0,
-      3, 4, 0, 1,
-    ];
-    const verticalSouthThemes = evaluateGridSynergy(verticalSouth, 4);
-    expect(verticalSouthThemes[0]?.name).toMatch(/Astral Ladder/);
-    expect(parseLight(verticalSouthThemes[0]?.color)).toBe(40);
-    expect(parseLight(verticalSouthThemes[12]?.color)).toBe(76);
-
-    // {1, 4} horizontal: left-to-right (col) + disconnected state 2 at idx 15
-    const horizontalWest = [
-      4, 1, 4, 1,
-      4, 0, 0, 0,
       0, 0, 0, 0,
-      0, 0, 0, 2,
     ];
-    const horizontalWestThemes = evaluateGridSynergy(horizontalWest, 4);
-    expect(horizontalWestThemes[0]?.name).toMatch(/Fjord Ladder/);
-    expect(parseLight(horizontalWestThemes[0]?.color)).toBe(32);
-    expect(parseLight(horizontalWestThemes[1]?.color)).toBeGreaterThan(parseLight(horizontalWestThemes[0]?.color));
-    expect(parseLight(horizontalWestThemes[3]?.color)).toBe(70);
-
-    // {2, 3} horizontal: left-to-right (col) + disconnected state 1 at idx 15
-    const horizontalEast = [
-      3, 2, 3, 2,
-      3, 0, 0, 0,
+    // Add 2 more flat-edge connected cells to reach size 5: (0,2)=3 -> (0,3)=1 -> (1,2)=1
+    const fiveCellStructure = [
+      3, 1, 0, 0,
+      1, 0, 0, 0,
       0, 0, 0, 0,
-      0, 0, 0, 1,
+      0, 0, 0, 0,
     ];
-    const horizontalEastThemes = evaluateGridSynergy(horizontalEast, 4);
-    expect(horizontalEastThemes[0]?.name).toMatch(/Ember Ladder/);
-    expect(parseLight(horizontalEastThemes[0]?.color)).toBe(32);
-    expect(parseLight(horizontalEastThemes[1]?.color)).toBeGreaterThan(parseLight(horizontalEastThemes[0]?.color));
-    expect(parseLight(horizontalEastThemes[3]?.color)).toBe(68);
+    // Connect (0,0)=3 -> (0,1)=1, (1,0)=1; let's build a 5-cell flat-edge chain:
+    // (0,1)=3 -> (0,2)=1, (1,1)=1; wait: (0,0)=2 -> (0,1)=4? No, 2.right & 4.left:
+    // (0,0)=3 -> (1,0)=1; and (1,1)=3 -> (1,2)=1, (2,1)=1 -> let's use a 5-cell staircase:
+    // (0,1)=3 -> (1,1)=1, (0,2)=1; no, 1 has no right/bottom!
+    // Use 4-cell solid diamond [3,4/2,1] + (0,2)=2? Wait: (0,1)=4 (bottom,left), (0,0)=3 (bottom,right)
+    // In [3, 4, 0 / 2, 1, 0], (0,0)=3, (0,1)=4, (1,0)=2, (1,1)=1:
+    // Wait: (1,0)=2 touches top & right -> connects to (0,0)=3 (bottom) and (1,1)=1 (left) -> size 4!
+    // Add (0,2)=1? (0,1)=4 only touches bottom & left. Add (2,0)=4? (1,0)=2 only touches top & right.
+    // Use (0,1)=3 -> (0,2)=4 -> (1,2)=2 -> (1,3)=1, and (1,1)=3? Wait:
+    // Let's use the known 5-cell cluster from tests: indices [0]=3, [1]=4, [6]=2, [7]=4, [13]=2 on cols 6!
+    void fiveCellStructure;
+    void structureGrid;
+    const structureStates = new Array<number>(18).fill(0);
+    structureStates[0] = 3;
+    structureStates[1] = 4;
+    structureStates[6] = 2;
+    structureStates[7] = 4;
+    structureStates[13] = 2;
+    const structure = evaluateGridSynergy(structureStates, 6);
+    expect(structure[0]?.name).toBe("Structure");
+    expect(parseHsl(structure[0]?.color).hue).toBe(38);
+  });
+
+  it("boosts glowAlpha on diagonal corner touches", () => {
+    // Isolated lone tile at (0,0) = state 1 (open SE, filled NW/NE/SW)
+    const isolated = evaluateGridSynergy([1, 0, 0, 0], 2);
+    // Corner-touching lone tiles: (0,0)=2 (filled SE) and (1,1)=1 (filled NW)
+    const touching = evaluateGridSynergy([2, 0, 0, 1], 2);
+
+    expect(countCornerTouches([1, 0, 0, 0], 2, 0)).toBe(0);
+    expect(countCornerTouches([2, 0, 0, 1], 2, 0)).toBe(1);
+    expect(parseGlowAlpha(touching[0]?.glow)).toBeGreaterThan(parseGlowAlpha(isolated[0]?.glow));
+  });
+
+  it("increases lightness for open negative-space contacts and clamps within [32%, 76%]", () => {
+    // Center cell (1,1) = state 1 (open bottom & right):
+    // Closed neighbors (top=3/4? open sides of 1 are bottom & right):
+    // Neighbor (1,2)=1 has left=true (closed against 1's right); neighbor (2,1)=1 has top=true (closed against 1's bottom)
+    const closedGrid = [
+      0, 0, 0,
+      0, 1, 1,
+      0, 1, 0,
+    ];
+    // Open neighbors: (1,2)=0 (empty) and (2,1)=0 (empty) -> 2 negativePoints
+    const openGrid = [
+      0, 0, 0,
+      0, 1, 0,
+      0, 0, 0,
+    ];
+
+    expect(countNegativePoints(closedGrid, 3, 4)).toBe(0);
+    expect(countNegativePoints(openGrid, 3, 4)).toBe(2);
+
+    const closedLight = parseHsl(evaluateGridSynergy(closedGrid, 3)[4]?.color).light;
+    const openLight = parseHsl(evaluateGridSynergy(openGrid, 3)[4]?.color).light;
+    expect(openLight).toBeGreaterThan(closedLight);
+
+    // Every active cell's lightness stays within [32, 76]
+    const fullGrid = new Array<number>(16).fill(1);
+    const fullResult = evaluateGridSynergy(fullGrid, 4);
+    for (const cell of fullResult) {
+      const { light } = parseHsl(cell?.color);
+      expect(light).toBeGreaterThanOrEqual(32);
+      expect(light).toBeLessThanOrEqual(76);
+    }
+  });
+
+  it("is 100% local: editing one corner never alters disconnected tiles elsewhere", () => {
+    const base = new Array<number>(24).fill(0);
+    base[0] = 1;
+    base[23] = 3;
+
+    const before = evaluateGridSynergy(base, 6);
+
+    const rotated = [...base];
+    rotated[0] = 2;
+    const afterRotate = evaluateGridSynergy(rotated, 6);
+    expect(afterRotate[23]).toEqual(before[23]);
+
+    const added = [...base];
+    added[2] = 4;
+    added[3] = 1;
+    const afterAdd = evaluateGridSynergy(added, 6);
+    expect(afterAdd[23]).toEqual(before[23]);
+
+    const erased = [...base];
+    erased[0] = 0;
+    const afterErase = evaluateGridSynergy(erased, 6);
+    expect(afterErase[23]).toEqual(before[23]);
   });
 });
 

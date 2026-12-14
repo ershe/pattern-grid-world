@@ -117,9 +117,13 @@ function createPatternThumbnailSvg(stateString: string): SVGSVGElement {
     else if (state === 3) points = `${x + 1},${y + 1} ${x},${y + 1} ${x + 1},${y}`;
     else points = `${x},${y + 1} ${x},${y} ${x + 1},${y + 1}`;
 
+    const fillColor = themes[idx]?.color || "#94a3b8";
     const poly = document.createElementNS(SVG_NS, "polygon");
     poly.setAttribute("points", points);
-    poly.setAttribute("fill", themes[idx]?.color || "#94a3b8");
+    poly.setAttribute("fill", fillColor);
+    poly.setAttribute("stroke", fillColor);
+    poly.setAttribute("stroke-width", "0.02");
+    poly.setAttribute("stroke-linejoin", "round");
     svg.appendChild(poly);
   });
 

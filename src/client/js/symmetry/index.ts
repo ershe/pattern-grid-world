@@ -31,12 +31,26 @@ export {
 } from "./scoring.ts";
 export { detectGridCohesion } from "./detector.ts";
 export { generateSymmetricGrid } from "./generator.ts";
-export { EDGE_TOUCHES, DIODE_VECTORS, OPPOSITE_DIR, NORSE_THEMES } from "./themes.ts";
-export type { DiodeVector, EdgeTouch, NorseThemeKey, NorseThemeSpec } from "./themes.ts";
+export {
+  EDGE_TOUCHES,
+  OPEN_SIDES,
+  FILLED_CORNERS,
+  DIODE_VECTORS,
+  STRUCTURE_PALETTES,
+  getStructurePalette,
+} from "./themes.ts";
+export type {
+  CornerFlags,
+  DiodeVector,
+  EdgeTouch,
+  MotifMembership,
+  StructurePaletteKey,
+  StructurePaletteSpec,
+} from "./themes.ts";
 export {
   calculateDiodeVectors,
-  countNegativeSpace,
-  computeGridCircuit,
+  detectVertexMotifs,
+  countCornerTouches,
+  countNegativePoints,
   evaluateGridSynergy,
 } from "./circuit.ts";
-export type { GridCircuitResult } from "./circuit.ts";

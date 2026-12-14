@@ -18,9 +18,13 @@ import {
   getUserNickname,
   hasAchievedState,
   listStates,
+  recordMlFeedback,
   setRecoveryHash,
   setUserNickname,
   type DbClient,
+  type MlFeedbackStage,
+  type MlFeedbackWinner,
+  type RecordMlFeedbackInput,
 } from "./db.ts";
 import { validateNickname } from "./nickname.ts";
 import {
@@ -228,6 +232,7 @@ export function createStatesRouter({ db, getNow = () => new Date() }: RouterDeps
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RESTORE_MAX_ATTEMPTS = 5;
 const NICKNAME_MAX_ATTEMPTS = 10;
+const ML_FEEDBACK_MAX_ATTEMPTS = 60;
 const MAX_TRACKED_IPS = 1000;
 
 /**
@@ -455,6 +460,126 @@ export function createLeaderboardRouter({ db }: Pick<RouterDeps, "db">): Router 
       const leaderboard = await getSpeedLeaderboard(db, pattern, gridSize, limit);
       res.setHeader("Cache-Control", LEADERBOARD_CACHE_HEADER);
       res.status(200).json({ board, pattern, gridSize, leaderboard });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}
+
+export type MlFeedbackValidationResult =
+  | { ok: true; value: RecordMlFeedbackInput }
+  | { ok: false; error: string };
+
+function isValidCandidateArray(
+  value: unknown,
+  expectedLength: number,
+  stage: MlFeedbackStage,
+): value is number[] {
+  if (!Array.isArray(value) || value.length !== expectedLength) {
+    return false;
+  }
+  if (stage === 1) {
+    return value.every((cell) => Number.isInteger(cell) && cell >= 0 && cell <= 3);
+  }
+  return value.every((cell) => typeof cell === "number" && Number.isFinite(cell));
+}
+
+/**
+ * Validates an incoming ML pairwise preference feedback payload.
+ */
+export function validateMlFeedbackPayload(body: unknown): MlFeedbackValidationResult {
+  if (!body || typeof body !== "object") {
+    return { ok: false, error: "Request body must be a JSON object." };
+  }
+
+  const record = body as Record<string, unknown>;
+  const stage = record.stage;
+  if (stage !== 1 && stage !== 2 && stage !== 3) {
+    return { ok: false, error: "Invalid stage: expected 1, 2, or 3." };
+  }
+
+  const gridSize = record.gridSize;
+  if (
+    typeof gridSize !== "number" ||
+    !Number.isInteger(gridSize) ||
+    gridSize < MIN_GRID_SIDE ||
+    gridSize > MAX_GRID_SIDE
+  ) {
+    return {
+      ok: false,
+      error: `Invalid gridSize: expected integer between ${MIN_GRID_SIDE} and ${MAX_GRID_SIDE}.`,
+    };
+  }
+
+  const winner = record.winner;
+  if (winner !== "A" && winner !== "B") {
+    return { ok: false, error: "Invalid winner: expected 'A' or 'B'." };
+  }
+
+  const expectedLength = gridSize * gridSize;
+  const candidateA = record.candidateA;
+  const candidateB = record.candidateB;
+  if (
+    !isValidCandidateArray(candidateA, expectedLength, stage) ||
+    !isValidCandidateArray(candidateB, expectedLength, stage)
+  ) {
+    return {
+      ok: false,
+      error:
+        stage === 1
+          ? `Invalid candidates: expected arrays of length ${expectedLength} containing integers 0..3.`
+          : `Invalid candidates: expected numeric arrays of length ${expectedLength}.`,
+    };
+  }
+
+  const areIdentical = candidateA.every((val, idx) => val === candidateB[idx]);
+  if (areIdentical) {
+    return { ok: false, error: "Invalid candidates: candidateA and candidateB must differ." };
+  }
+
+  return {
+    ok: true,
+    value: {
+      stage,
+      gridSize,
+      candidateA,
+      candidateB,
+      winner: winner as MlFeedbackWinner,
+    },
+  };
+}
+
+/**
+ * Creates the API router for ML pairwise preference feedback.
+ */
+export function createMlRouter({ db, getNow = () => new Date() }: RouterDeps): Router {
+  const router = express.Router();
+  const allowFeedbackVote = createRateLimiter(
+    () => getNow().getTime(),
+    ML_FEEDBACK_MAX_ATTEMPTS,
+  );
+
+  router.post("/feedback", express.json(), async (req, res, next) => {
+    if (!allowFeedbackVote(getClientIp(req))) {
+      res.status(429).json({ error: "Too many feedback votes. Please try again later." });
+      return;
+    }
+
+    const validation = validateMlFeedbackPayload(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    try {
+      const result = await recordMlFeedback(
+        db,
+        (req as AuthenticatedRequest).userId,
+        validation.value,
+      );
+      res.status(201).json({ ok: true, id: result.id });
     } catch (err) {
       next(err);
     }
