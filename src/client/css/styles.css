@@ -37,7 +37,7 @@ body {
   background: rgba(255, 255, 255, 0.02);
   border: 1px solid rgba(255, 255, 255, 0.04);
   border-top-color: rgba(255, 255, 255, 0.075);
-  border-radius: 10px;
+  border-radius: 0;
   box-shadow: none;
   overflow: hidden;
   touch-action: none;
@@ -48,40 +48,28 @@ body {
 
 @keyframes ragnarok-pulse {
   0% {
-    filter: brightness(1) saturate(1) hue-rotate(0deg);
+    filter: brightness(1);
   }
-  12% {
-    filter: brightness(1.35) saturate(1.25) hue-rotate(15deg);
+  18% {
+    filter: brightness(1.6);
   }
-  22% {
-    filter: brightness(1.05) saturate(1.1) hue-rotate(0deg);
+  33% {
+    filter: brightness(0.7);
   }
-  36% {
-    filter: brightness(1.7) saturate(1.4) hue-rotate(30deg);
+  52% {
+    filter: brightness(2.25);
   }
-  48% {
-    filter: brightness(1.2) saturate(1.2) hue-rotate(10deg);
-  }
-  62% {
-    filter: brightness(2.15) saturate(1.55) hue-rotate(55deg);
-  }
-  74% {
-    filter: brightness(1.45) saturate(1.35) hue-rotate(25deg);
-  }
-  86% {
-    filter: brightness(2.85) saturate(1.8) hue-rotate(85deg);
-  }
-  94% {
-    filter: brightness(3.4) saturate(2) hue-rotate(110deg);
+  67% {
+    filter: brightness(0.6);
   }
   96%,
   100% {
-    filter: brightness(0) saturate(0) hue-rotate(0deg);
+    filter: brightness(3.2);
   }
 }
 
 .triangle-grid.cohesion-pulse {
-  animation: ragnarok-pulse 5000ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: ragnarok-pulse 3600ms ease-in-out forwards;
   pointer-events: none;
 }
 
