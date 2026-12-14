@@ -14,9 +14,11 @@ class SingleStepWrapper(torch.nn.Module):
         return self.nca.step(state)
 
 def export(weights_path: str, out_path: str):
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    out_dir = os.path.dirname(out_path)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
     nca = PatternNCA()
-    nca.load_state_dict(torch.load(weights_path, map_location="cpu"))
+    nca.load_state_dict(torch.load(weights_path, map_location="cpu", weights_only=True))
     nca.eval()
 
     wrapper = SingleStepWrapper(nca)

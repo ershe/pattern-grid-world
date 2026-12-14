@@ -15,7 +15,8 @@ import { createMobileNavController } from "../src/client/js/app/mobile-nav.ts";
 import { createStatsController } from "../src/client/js/app/stats.ts";
 import { createStatusToast } from "../src/client/js/app/status-toast.ts";
 import { createMlArena, renderMonochromeGridSvg } from "../src/client/js/ml/arena.ts";
-import { createSeedState, decodeStateToGrid } from "../src/client/js/ml/generator-nca.ts";
+import { createSeedState, decodeStateToGrid, growPattern } from "../src/client/js/ml/generator-nca.ts";
+import { loadSession } from "../src/client/js/ml/runtime.ts";
 
 describe("createStatsController (jsdom)", () => {
   beforeEach(() => {
@@ -531,6 +532,7 @@ describe("createMlArena (jsdom)", () => {
       <button id="open-arena" type="button">Arena</button>
       <dialog id="ml-arena-dialog">
         <span id="ml-arena-counter">0 rated</span>
+        <p id="ml-arena-status"></p>
         <button id="close-ml-arena" type="button">Close</button>
         <button id="ml-arena-vote-a" type="button"><div id="ml-arena-board-a"></div></button>
         <button id="ml-arena-vote-b" type="button"><div id="ml-arena-board-b"></div></button>
@@ -539,9 +541,10 @@ describe("createMlArena (jsdom)", () => {
     `;
 
     const svg = renderMonochromeGridSvg([0, 1, 2, 3], 2);
-    const polys = svg.querySelectorAll("polygon");
-    expect(polys).toHaveLength(4);
-    expect(polys[0].getAttribute("fill")).toBe("#ffffff");
+    const path = svg.querySelector("path");
+    expect(path).not.toBeNull();
+    expect(path?.getAttribute("fill")).toBe("#ffffff");
+    expect(path?.getAttribute("d")?.match(/Z/g)).toHaveLength(4);
 
     const submitFeedback = vi.fn().mockResolvedValue({ ok: true, id: 1 });
     let pairCounter = 0;
@@ -552,6 +555,8 @@ describe("createMlArena (jsdom)", () => {
       return [a, b] as [number[], number[]];
     });
 
+    const onStatus = vi.fn();
+    const statusElement = document.getElementById("ml-arena-status")!;
     const arena = createMlArena({
       dialog: document.getElementById("ml-arena-dialog") as HTMLDialogElement,
       openButton: document.getElementById("open-arena") as HTMLButtonElement,
@@ -562,14 +567,18 @@ describe("createMlArena (jsdom)", () => {
       candidateBContainer: document.getElementById("ml-arena-board-b")!,
       skipButton: document.getElementById("ml-arena-skip") as HTMLButtonElement,
       counterElement: document.getElementById("ml-arena-counter")!,
+      statusElement,
       getGridSize: () => 4,
+      onStatus,
       submitFeedback,
       generatePair,
     });
 
     await arena.open();
     expect(generatePair).toHaveBeenCalledTimes(1);
-    expect(document.getElementById("ml-arena-board-a")?.querySelectorAll("polygon")).toHaveLength(16);
+    const boardAPath = document.getElementById("ml-arena-board-a")?.querySelector("path");
+    expect(boardAPath).not.toBeNull();
+    expect(boardAPath?.getAttribute("d")?.match(/Z/g)).toHaveLength(16);
 
     // Click Candidate A -> submits vote A and immediately loads next pair
     (document.getElementById("ml-arena-vote-a") as HTMLButtonElement).click();
@@ -599,6 +608,13 @@ describe("createMlArena (jsdom)", () => {
     await Promise.resolve();
     expect(submitFeedback).toHaveBeenCalledTimes(2);
     expect(generatePair).toHaveBeenCalledTimes(4);
+
+    // Feedback submission errors surface inline inside the dialog status element
+    submitFeedback.mockRejectedValueOnce(new Error("Rate limit exceeded"));
+    (document.getElementById("ml-arena-vote-a") as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(statusElement.textContent).toBe("Rate limit exceeded");
+    expect(statusElement.classList.contains("text-red-400")).toBe(true);
   });
 
   it("creates 16-channel seed tensors and decodes 0..3 logits to 1..4 app states", () => {
@@ -616,5 +632,58 @@ describe("createMlArena (jsdom)", () => {
     logits[2 * 4 + 2] = 0.9;
     logits[3 * 4 + 3] = 0.9;
     expect(decodeStateToGrid(logits, 2)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("aborts growPattern immediately when signal is already aborted and rejects HTML model responses", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await growPattern({
+      gridSize: 4,
+      steps: 4,
+      signal: controller.signal,
+    });
+    expect(result.aborted).toBe(true);
+    expect(result.grid).toHaveLength(16);
+
+    // Zero steps should return immediately without calling fetch/loadSession
+    const zeroStepResult = await growPattern({
+      gridSize: 4,
+      steps: 0,
+      seedMode: "random",
+      rng: () => 1.0,
+      noiseScale: 0.25,
+    });
+    expect(zeroStepResult.aborted).toBe(false);
+    expect(zeroStepResult.grid).toHaveLength(16);
+
+    const deterministicRandomSeed = createSeedState(4, "random", () => 1.0, 0.25);
+    expect(deterministicRandomSeed[5]).toBeCloseTo(1.25);
+    expect(() => createSeedState(0)).toThrow(RangeError);
+    expect(() => createSeedState(4, "random", Math.random, -0.1)).toThrow(RangeError);
+    expect(() => decodeStateToGrid(new Float32Array(4), 2)).toThrow(RangeError);
+    await expect(growPattern({ gridSize: 4, steps: -1 })).rejects.toThrow(RangeError);
+
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("<!doctype html><html></html>", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array(0), {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      await expect(loadSession("/models/missing.onnx")).rejects.toThrow(/ML model not found/);
+      await expect(loadSession("/models/empty.onnx")).rejects.toThrow(/is empty/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

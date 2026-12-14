@@ -51,7 +51,7 @@ def load_reward_model(reward_weights: str | None, device: str) -> PatternRewardN
     if not reward_weights or not os.path.exists(reward_weights):
         return None
     reward_model = PatternRewardNet().to(device)
-    reward_model.load_state_dict(torch.load(reward_weights, map_location=device))
+    reward_model.load_state_dict(torch.load(reward_weights, map_location=device, weights_only=True))
     reward_model.eval()
     return reward_model
 
@@ -63,9 +63,17 @@ def run_map_elites(
     device: str,
     save_dir: str,
     reward_weights: str | None = None,
+    seed: int | None = None,
 ):
+    if generations <= 0:
+        raise ValueError("generations must be > 0")
+
+    if seed is not None:
+        torch.manual_seed(seed)
+    rng = np.random.default_rng(seed)
+
     os.makedirs(save_dir, exist_ok=True)
-    seed = make_seed(grid_size, device=device)
+    seed_tensor = make_seed(grid_size, device=device)
     reward_model = load_reward_model(reward_weights, device)
     if reward_model is not None:
         print(f"Loaded reward model from {reward_weights}")
@@ -74,18 +82,19 @@ def run_map_elites(
     archive = {}
 
     for gen in range(generations):
-        if len(archive) < 6 or np.random.rand() < 0.2:
-            # Explore fresh random genome
-            candidate = PatternNCA().to(device)
+        if len(archive) < 6 or rng.random() < 0.2:
+            # Perturb fc2 (zero-initialized for residual stability) so fresh candidates have non-trivial dynamics.
+            candidate = mutate_model(PatternNCA().to(device), sigma=0.05)
         else:
             # Mutate a random elite from the archive
-            parent_key = list(archive.keys())[np.random.randint(len(archive))]
+            keys = list(archive.keys())
+            parent_key = keys[int(rng.integers(len(keys)))]
             parent = PatternNCA().to(device)
             parent.load_state_dict(archive[parent_key][1])
             candidate = mutate_model(parent, sigma=0.04)
 
         with torch.no_grad():
-            logits = candidate(seed, steps=steps)
+            logits = candidate(seed_tensor, steps=steps)
             grid = logits.argmax(dim=1).squeeze(0).cpu().numpy()
 
         metrics = evaluate_grid(grid)
@@ -125,6 +134,7 @@ if __name__ == "__main__":
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--save-dir", type=str, default="ml/checkpoints")
     parser.add_argument("--reward-weights", type=str, default=None)
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
     run_map_elites(
@@ -134,4 +144,5 @@ if __name__ == "__main__":
         args.device,
         args.save_dir,
         args.reward_weights,
+        args.seed,
     )

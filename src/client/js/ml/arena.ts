@@ -18,6 +18,7 @@ export interface MlArenaOptions {
   candidateBContainer: HTMLElement;
   skipButton: HTMLButtonElement;
   counterElement: HTMLElement;
+  statusElement?: HTMLElement | null;
   getGridSize: () => number;
   onStatus?: (message: string, isError?: boolean) => void;
   submitFeedback?: (payload: MlFeedbackPayload) => Promise<unknown>;
@@ -170,13 +171,29 @@ export function createMlArena({
   candidateBContainer,
   skipButton,
   counterElement,
+  statusElement = null,
   getGridSize,
   onStatus,
   submitFeedback = submitMlFeedbackRequest,
   generatePair,
 }: MlArenaOptions): MlArenaController {
+  function setArenaStatus(message: string, isError = false): void {
+    if (statusElement) {
+      statusElement.textContent = message;
+      statusElement.classList.remove("text-red-400", "text-white/55");
+      statusElement.classList.add(isError ? "text-red-400" : "text-white/55");
+      if (!dialog.open && message) {
+        onStatus?.(message, isError);
+      }
+      return;
+    }
+    if (message) {
+      onStatus?.(message, isError);
+    }
+  }
+
   const pairGenerator =
-    generatePair ?? createDefaultPairGenerator((msg) => onStatus?.(msg, false));
+    generatePair ?? createDefaultPairGenerator((msg) => setArenaStatus(msg, false));
   const listenerAbort = new AbortController();
 
   let currentGridSize = getGridSize();
@@ -219,7 +236,7 @@ export function createMlArena({
     } catch (err: unknown) {
       if (requestId !== pairGenerationId) return;
       const msg = err instanceof Error ? err.message : "Failed to generate candidate pair.";
-      onStatus?.(msg, true);
+      setArenaStatus(msg, true);
     } finally {
       if (requestId === pairGenerationId) {
         setLoading(false);
@@ -247,11 +264,12 @@ export function createMlArena({
 
     void submitFeedback(payload).catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : "Failed to submit ML feedback.";
-      onStatus?.(msg, true);
+      setArenaStatus(msg, true);
     });
   }
 
   async function open(): Promise<void> {
+    setArenaStatus("");
     updateCounter();
     if (typeof dialog.showModal === "function") {
       if (!dialog.open) dialog.showModal();

@@ -28,6 +28,12 @@ dist/
 build/
 .cache/
 
+# Python & ML artifacts
+__pycache__/
+*.py[cod]
+.venv/
+ml/checkpoints/
+
 # OS & editor files
 .DS_Store
 Thumbs.db

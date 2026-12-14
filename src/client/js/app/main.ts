@@ -118,6 +118,7 @@ drawer = createPatternsDrawer({
   toggleButton: requireElement<HTMLButtonElement>("toggle-patterns"),
   closeButton: requireElement<HTMLButtonElement>("close-patterns-drawer"),
   onSelectPattern: (entry) => {
+    cancelActiveNcaGrowth();
     grid.applyPatternString(entry.state, entry.achievement ?? null, {
       durationMs: entry.duration_ms ?? null,
       triggers: entry.triggers ?? null,
@@ -266,6 +267,7 @@ const clearConfirm = createClearConfirmHandler({
   onWarn: () => setStatus("Click Clear again to delete the current pattern.", true),
   onConfirm: () => {
     actionsMenu.close();
+    cancelActiveNcaGrowth();
     grid.clearGrid();
   },
 });
@@ -274,13 +276,34 @@ clearButton.addEventListener("click", () => clearConfirm.trigger());
 
 refreshButton.addEventListener("click", () => window.location.reload());
 
+const gridElement = requireElement<HTMLElement>("triangle-grid");
 const aiGrowButton = requireElement<HTMLButtonElement>("ai-grow");
 let activeNcaController: AbortController | null = null;
 
+function cancelActiveNcaGrowth(): void {
+  if (!activeNcaController) return;
+  activeNcaController.abort();
+  activeNcaController = null;
+  aiGrowButton.removeAttribute("aria-busy");
+}
+
+gridElement.addEventListener("pointerdown", cancelActiveNcaGrowth);
+gridElement.addEventListener("contextmenu", cancelActiveNcaGrowth);
+gridElement.addEventListener("keydown", (event) => {
+  if (event.key === " " || event.key === "Backspace" || event.key === "Delete") {
+    cancelActiveNcaGrowth();
+  }
+});
+document.querySelectorAll<HTMLButtonElement>(".grid-size-btn").forEach((button) => {
+  button.addEventListener("click", cancelActiveNcaGrowth);
+});
+
 aiGrowButton.addEventListener("click", async () => {
-  activeNcaController?.abort();
-  activeNcaController = new AbortController();
+  cancelActiveNcaGrowth();
+  const controller = new AbortController();
+  activeNcaController = controller;
   const currentGridSize = grid.getCurrentSide();
+  aiGrowButton.setAttribute("aria-busy", "true");
 
   try {
     const { growPattern } = await import("../ml/generator-nca.ts");
@@ -289,18 +312,24 @@ aiGrowButton.addEventListener("click", async () => {
       steps: 24,
       seedMode: "random",
       stepDelayMs: 40,
-      signal: activeNcaController.signal,
+      signal: controller.signal,
       onStep: (states) => {
+        if (controller.signal.aborted || grid.getCurrentSide() !== currentGridSize) return;
         grid.renderStates(states);
       },
     });
-    if (!result.aborted) {
+    if (!result.aborted && !controller.signal.aborted) {
       setStatus("AI pattern grown.");
     }
   } catch (err: unknown) {
-    if (activeNcaController.signal.aborted) return;
+    if (controller.signal.aborted) return;
     const message = err instanceof Error ? err.message : "Failed to load AI growth model.";
     setStatus(message, true);
+  } finally {
+    if (activeNcaController === controller) {
+      activeNcaController = null;
+      aiGrowButton.removeAttribute("aria-busy");
+    }
   }
 });
 
@@ -314,6 +343,7 @@ createMlArena({
   candidateBContainer: requireElement<HTMLElement>("ml-arena-board-b"),
   skipButton: requireElement<HTMLButtonElement>("ml-arena-skip"),
   counterElement: requireElement<HTMLElement>("ml-arena-counter"),
+  statusElement: requireElement<HTMLElement>("ml-arena-status"),
   getGridSize: () => grid.getCurrentSide(),
   onStatus: setStatus,
 });
