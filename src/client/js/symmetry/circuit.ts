@@ -19,6 +19,10 @@ interface ClusterMetadata {
   readonly hasAllFour: boolean;
   readonly isBalanced: boolean;
   readonly totalVoid: number;
+}
+
+interface OrthogonalRegion {
+  readonly size: number;
   readonly orientationMask: number;
 }
 
@@ -29,8 +33,6 @@ export interface GridCircuitResult {
   readonly colLoads: number[];
   readonly globalHueOffset: number;
   readonly circuitMode: string;
-  readonly globalOrientationMask: number;
-  readonly globalOrientationCount: number;
 }
 
 function isActiveState(state: number): state is ActiveCellState {
@@ -159,16 +161,11 @@ function computeClusterMetadata(
 
     const hasNorth = orientations.has(1) || orientations.has(2);
     const hasSouth = orientations.has(3) || orientations.has(4);
-    let orientationMask = 0;
-    for (const o of orientations) {
-      orientationMask |= 1 << (o - 1);
-    }
     const meta: ClusterMetadata = {
       size: members.length,
       hasAllFour: orientations.size === 4,
       isBalanced: hasNorth && hasSouth,
       totalVoid,
-      orientationMask,
     };
 
     for (const member of members) {
@@ -177,6 +174,58 @@ function computeClusterMetadata(
   }
 
   return clusterMeta;
+}
+
+function computeOrthogonalRegions(
+  states: readonly number[],
+  cols: number,
+): Array<OrthogonalRegion | null> {
+  const regions = new Array<OrthogonalRegion | null>(states.length).fill(null);
+  const visited = new Array<boolean>(states.length).fill(false);
+
+  for (let i = 0; i < states.length; i++) {
+    if (visited[i] || !isActiveState(states[i])) continue;
+
+    const queue = [i];
+    let head = 0;
+    const members: number[] = [];
+    let orientationMask = 0;
+    visited[i] = true;
+
+    while (head < queue.length) {
+      const node = queue[head++];
+      const state = states[node];
+      if (!isActiveState(state)) continue;
+
+      members.push(node);
+      orientationMask |= 1 << (state - 1);
+
+      const row = Math.floor(node / cols);
+      const col = node % cols;
+      const neighbors: number[] = [];
+      if (row > 0) neighbors.push(node - cols);
+      if (node + cols < states.length) neighbors.push(node + cols);
+      if (col > 0) neighbors.push(node - 1);
+      if (col + 1 < cols) neighbors.push(node + 1);
+
+      for (const next of neighbors) {
+        if (!visited[next] && isActiveState(states[next])) {
+          visited[next] = true;
+          queue.push(next);
+        }
+      }
+    }
+
+    const region: OrthogonalRegion = {
+      size: members.length,
+      orientationMask,
+    };
+    for (const member of members) {
+      regions[member] = region;
+    }
+  }
+
+  return regions;
 }
 
 /**
@@ -190,8 +239,6 @@ export function computeGridCircuit(states: readonly number[], cols: number): Gri
   let activeCount = 0;
   let netDx = 0;
   let netDy = 0;
-  let weightedSum = 0;
-  let globalOrientationMask = 0;
 
   for (let i = 0; i < states.length; i++) {
     const state = states[i];
@@ -199,24 +246,20 @@ export function computeGridCircuit(states: readonly number[], cols: number): Gri
     const vec = DIODE_VECTORS[state];
 
     activeCount++;
-    globalOrientationMask |= 1 << (state - 1);
     netDx += vec.dx;
     netDy += vec.dy;
-    weightedSum += state * ((i % cols) + 1);
     rowLoads[Math.floor(i / cols)]++;
     colLoads[i % cols]++;
   }
 
-  let globalOrientationCount = 0;
-  for (let bit = 0; bit < 4; bit++) {
-    if ((globalOrientationMask & (1 << bit)) !== 0) {
-      globalOrientationCount++;
-    }
-  }
-
   const density = states.length > 0 ? activeCount / states.length : 0;
-  const signature = activeCount * 17 + netDx * 11 + netDy * 13 + weightedSum * 3;
-  const globalHueOffset = (((signature % 30) + 30) % 30) - 15;
+  let globalHueOffset = 0;
+  if (activeCount > 0) {
+    const biasX = netDx / activeCount;
+    const biasY = netDy / activeCount;
+    const rawOffset = biasX * 8 + biasY * 5 + (density - 0.5) * 4;
+    globalHueOffset = Math.round(Math.max(-15, Math.min(15, rawOffset)));
+  }
 
   let circuitMode = "Niflheim Low-Current";
   if (density >= 0.5) {
@@ -234,8 +277,6 @@ export function computeGridCircuit(states: readonly number[], cols: number): Gri
     colLoads,
     globalHueOffset,
     circuitMode,
-    globalOrientationMask,
-    globalOrientationCount,
   };
 }
 
@@ -261,27 +302,51 @@ function resolvePairTheme(
   return clusterVoid >= 5 ? NORSE_THEMES.jormungandrDeep : NORSE_THEMES.jormungandr;
 }
 
+type LadderAxis = "diag" | "antiDiag" | "vertical" | "horizontal";
+
 interface StepLadderSpec {
   readonly name: string;
   readonly baseHue: number;
+  readonly axis: LadderAxis;
+  readonly minL: number;
+  readonly maxL: number;
 }
 
-// Single-hue step-ladder palettes for 2-orientation weaves so connected triangles
-// share one unified hue and progress through a crisp lightness/saturation ladder.
-const HARMONIC_LADDER_SPECS: Readonly<Record<number, StepLadderSpec>> = {
+// Single-hue step-ladder palettes for 2-orientation clusters so connected triangles
+// share one unified hue and progress along their geometric grain.
+export const HARMONIC_LADDER_SPECS: Readonly<Record<number, StepLadderSpec>> = {
   // {1, 3} diagonal weave (mask 0b0101 = 5)
-  5: { name: "Bifröst — Glacier Ladder", baseHue: 204 },
+  5: { name: "Bifröst — Glacier Ladder", baseHue: 204, axis: "diag", minL: 34, maxL: 72 },
   // {2, 4} diagonal weave (mask 0b1010 = 10)
-  10: { name: "Bifröst — Aurora Ladder", baseHue: 168 },
+  10: { name: "Bifröst — Aurora Ladder", baseHue: 168, axis: "antiDiag", minL: 30, maxL: 68 },
   // {1, 2} north arch (mask 0b0011 = 3)
-  3: { name: "Bifröst — Frost Ladder", baseHue: 196 },
+  3: { name: "Bifröst — Frost Ladder", baseHue: 196, axis: "vertical", minL: 34, maxL: 72 },
   // {3, 4} south arch (mask 0b1100 = 12)
-  12: { name: "Bifröst — Astral Ladder", baseHue: 244 },
+  12: { name: "Bifröst — Astral Ladder", baseHue: 244, axis: "vertical", minL: 40, maxL: 76 },
   // {1, 4} west arch (mask 0b1001 = 9)
-  9: { name: "Bifröst — Fjord Ladder", baseHue: 184 },
+  9: { name: "Bifröst — Fjord Ladder", baseHue: 184, axis: "horizontal", minL: 32, maxL: 70 },
   // {2, 3} east arch (mask 0b0110 = 6)
-  6: { name: "Bifröst — Ember Ladder", baseHue: 28 },
+  6: { name: "Bifröst — Ember Ladder", baseHue: 28, axis: "horizontal", minL: 32, maxL: 68 },
 };
+
+export function computeLadderProgress(
+  axis: LadderAxis,
+  row: number,
+  col: number,
+  rows: number,
+  cols: number,
+): number {
+  switch (axis) {
+    case "diag":
+      return (row + col) / Math.max(1, rows - 1 + (cols - 1));
+    case "antiDiag":
+      return (row + (cols - 1 - col)) / Math.max(1, rows - 1 + (cols - 1));
+    case "vertical":
+      return row / Math.max(1, rows - 1);
+    case "horizontal":
+      return col / Math.max(1, cols - 1);
+  }
+}
 
 function modulateStepLadder(
   spec: StepLadderSpec,
@@ -293,11 +358,10 @@ function modulateStepLadder(
   const rows = Math.max(1, Math.ceil(totalCells / cols));
   const row = Math.floor(idx / cols);
   const col = idx % cols;
-  const maxStep = Math.max(1, rows - 1 + (cols - 1));
-  const progress = (row + col) / maxStep;
+  const progress = computeLadderProgress(spec.axis, row, col, rows, cols);
 
   const hue = (spec.baseHue + circuit.globalHueOffset + 360) % 360;
-  const lightness = Math.round(34 + progress * 38);
+  const lightness = Math.round(spec.minL + progress * (spec.maxL - spec.minL));
   const saturation = Math.round(92 - progress * 20);
   const glowAlpha = (0.58 + progress * 0.34).toFixed(2);
 
@@ -370,29 +434,21 @@ export function evaluateGridSynergy(
   const voidCounts = states.map((_, idx) => countNegativeSpace(states, cols, idx));
   const connections = buildAdjacencyGraph(states, cols);
   const clusterMeta = computeClusterMetadata(states, connections, voidCounts);
+  const orthogonalRegions = computeOrthogonalRegions(states, cols);
   const circuit = computeGridCircuit(states, cols);
-
-  const isGlobalTwoStateWeave =
-    circuit.activeCount >= 5 && circuit.globalOrientationCount === 2;
-  const globalLadderSpec = isGlobalTwoStateWeave
-    ? HARMONIC_LADDER_SPECS[circuit.globalOrientationMask]
-    : undefined;
 
   return states.map((state, idx) => {
     if (!isActiveState(state)) return null;
-    if (globalLadderSpec) {
-      return modulateStepLadder(globalLadderSpec, idx, cols, states.length, circuit);
-    }
 
-    const cluster = clusterMeta[idx];
-    if (cluster && cluster.size >= 5 && !cluster.hasAllFour) {
-      const clusterLadderSpec = HARMONIC_LADDER_SPECS[cluster.orientationMask];
-      if (clusterLadderSpec) {
-        return modulateStepLadder(clusterLadderSpec, idx, cols, states.length, circuit);
+    const region = orthogonalRegions[idx];
+    if (region && region.size >= 5) {
+      const regionLadderSpec = HARMONIC_LADDER_SPECS[region.orientationMask];
+      if (regionLadderSpec) {
+        return modulateStepLadder(regionLadderSpec, idx, cols, states.length, circuit);
       }
     }
 
-    const baseTheme = resolveBaseTheme(state, connections[idx], voidCounts[idx], cluster);
+    const baseTheme = resolveBaseTheme(state, connections[idx], voidCounts[idx], clusterMeta[idx]);
     if (!baseTheme) return null;
     return modulateWithCircuit(baseTheme, idx, cols, circuit);
   });

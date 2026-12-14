@@ -27,20 +27,6 @@ export const GRID_SIZE_MULTIPLIERS: Readonly<Record<number, number>> = {
   16: 4,
 };
 
-// Distinct Norse victory color spectra applied across all cells when a winning symmetry is achieved.
-export const VICTORY_HUES: Readonly<Record<SymmetryKind, readonly [number, number, number, number]>> = {
-  "Quad-Axis Mandala": [45, 52, 58, 48],
-  "Orthogonal Dual-Axis Symmetry": [20, 195, 340, 165],
-  "Diagonal Dual-Axis Symmetry": [175, 225, 275, 325],
-  "4-Fold Pinwheel Symmetry": [48, 188, 292, 142],
-  "Diagonal Symmetry": [185, 215, 245, 275],
-  "Anti-Diagonal Symmetry": [275, 245, 215, 185],
-  "Horizontal Symmetry": [345, 15, 38, 355],
-  "Vertical Symmetry": [25, 45, 350, 10],
-  "Rotational Symmetry": [262, 285, 308, 245],
-  "Mosaic Tessellation": [140, 160, 178, 125],
-};
-
 /**
  * Computes points and rarity metadata for a completed symmetry on an N×N grid.
  */

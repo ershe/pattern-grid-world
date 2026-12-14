@@ -27,7 +27,6 @@ export type { D4Transform, SymmetrySpec } from "./transforms.ts";
 export {
   SYMMETRY_REWARDS,
   GRID_SIZE_MULTIPLIERS,
-  VICTORY_HUES,
   calculateSymmetryPoints,
 } from "./scoring.ts";
 export { detectGridCohesion } from "./detector.ts";
