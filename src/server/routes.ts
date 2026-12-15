@@ -1,10 +1,12 @@
 import express, { type Request, type Router } from "express";
 import {
+  TRANSFORMS,
   calculateDiodeVectors,
   calculateSymmetryPoints,
   detectGridCohesion,
   isOddGridAllowedForSymmetry,
   isTrackedSymmetry,
+  type CellState,
 } from "../client/js/symmetry/index.ts";
 import {
   DEFAULT_LEADERBOARD_LIMIT,
@@ -22,7 +24,6 @@ import {
   setRecoveryHash,
   setUserNickname,
   type DbClient,
-  type MlFeedbackStage,
   type MlFeedbackWinner,
   type RecordMlFeedbackInput,
 } from "./db.ts";
@@ -287,13 +288,10 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /**
- * Extracts a best-effort client IP from the request.
+ * Extracts the client IP resolved by Express (respecting trust proxy without trusting spoofed leftmost headers).
  */
 function getClientIp(req: Request): string {
-  const forwarded = String(req.headers["x-forwarded-for"] || "")
-    .split(",")[0]
-    .trim();
-  return forwarded || req.ip || "unknown";
+  return req.ip || "unknown";
 }
 
 /**
@@ -472,32 +470,79 @@ export type MlFeedbackValidationResult =
   | { ok: true; value: RecordMlFeedbackInput }
   | { ok: false; error: string };
 
-function isValidCandidateArray(
-  value: unknown,
-  expectedLength: number,
-  stage: MlFeedbackStage,
-): value is number[] {
+function isValidStage1CandidateArray(value: unknown, expectedLength: number): value is number[] {
   if (!Array.isArray(value) || value.length !== expectedLength) {
     return false;
   }
-  if (stage === 1) {
-    return value.every((cell) => Number.isInteger(cell) && cell >= 0 && cell <= 3);
+  for (let i = 0; i < value.length; i++) {
+    const cell = value[i];
+    if (!Number.isInteger(cell) || cell < 0 || cell > 3) {
+      return false;
+    }
   }
-  return value.every((cell) => typeof cell === "number" && Number.isFinite(cell));
+  return true;
+}
+
+function matchesD4Transform(
+  candidateA: readonly number[],
+  candidateB: readonly number[],
+  gridSize: number,
+  rotations: number,
+  flipVerticalAxis: boolean,
+): boolean {
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
+      let nr = r;
+      let nc = c;
+      // Stage 1 encodes orientations 0..3; symmetry TRANSFORMS maps CellState 1..4.
+      let orient = (candidateA[r * gridSize + c] + 1) as CellState;
+      for (let k = 0; k < rotations; k++) {
+        [nr, nc] = TRANSFORMS.C4.pos(nr, nc, gridSize);
+        orient = TRANSFORMS.C4.orient[orient];
+      }
+      if (flipVerticalAxis) {
+        [nr, nc] = TRANSFORMS.RV.pos(nr, nc, gridSize);
+        orient = TRANSFORMS.RV.orient[orient];
+      }
+      if (orient - 1 !== candidateB[nr * gridSize + nc]) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function areD4Equivalent(
+  candidateA: readonly number[],
+  candidateB: readonly number[],
+  gridSize: number,
+): boolean {
+  for (let rotations = 0; rotations < 4; rotations++) {
+    if (
+      matchesD4Transform(candidateA, candidateB, gridSize, rotations, false) ||
+      matchesD4Transform(candidateA, candidateB, gridSize, rotations, true)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
  * Validates an incoming ML pairwise preference feedback payload.
  */
 export function validateMlFeedbackPayload(body: unknown): MlFeedbackValidationResult {
-  if (!body || typeof body !== "object") {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false, error: "Request body must be a JSON object." };
   }
 
   const record = body as Record<string, unknown>;
   const stage = record.stage;
-  if (stage !== 1 && stage !== 2 && stage !== 3) {
-    return { ok: false, error: "Invalid stage: expected 1, 2, or 3." };
+  if (stage !== 1) {
+    return {
+      ok: false,
+      error: "Invalid stage: only stage 1 (monochrome) is currently supported.",
+    };
   }
 
   const gridSize = record.gridSize;
@@ -522,21 +567,20 @@ export function validateMlFeedbackPayload(body: unknown): MlFeedbackValidationRe
   const candidateA = record.candidateA;
   const candidateB = record.candidateB;
   if (
-    !isValidCandidateArray(candidateA, expectedLength, stage) ||
-    !isValidCandidateArray(candidateB, expectedLength, stage)
+    !isValidStage1CandidateArray(candidateA, expectedLength) ||
+    !isValidStage1CandidateArray(candidateB, expectedLength)
   ) {
     return {
       ok: false,
-      error:
-        stage === 1
-          ? `Invalid candidates: expected arrays of length ${expectedLength} containing integers 0..3.`
-          : `Invalid candidates: expected numeric arrays of length ${expectedLength}.`,
+      error: `Invalid candidates: expected arrays of length ${expectedLength} containing integers 0..3.`,
     };
   }
 
-  const areIdentical = candidateA.every((val, idx) => val === candidateB[idx]);
-  if (areIdentical) {
-    return { ok: false, error: "Invalid candidates: candidateA and candidateB must differ." };
+  if (areD4Equivalent(candidateA, candidateB, gridSize)) {
+    return {
+      ok: false,
+      error: "Invalid candidates: candidateA and candidateB must not be identical or D4-equivalent.",
+    };
   }
 
   return {
@@ -561,7 +605,7 @@ export function createMlRouter({ db, getNow = () => new Date() }: RouterDeps): R
     ML_FEEDBACK_MAX_ATTEMPTS,
   );
 
-  router.post("/feedback", express.json(), async (req, res, next) => {
+  router.post("/feedback", express.json({ limit: "32kb" }), async (req, res, next) => {
     if (!allowFeedbackVote(getClientIp(req))) {
       res.status(429).json({ error: "Too many feedback votes. Please try again later." });
       return;

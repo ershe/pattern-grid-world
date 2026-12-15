@@ -103,7 +103,7 @@ const CREATE_ML_FEEDBACK_TABLE_SQL = `
     id SERIAL PRIMARY KEY,
     user_id TEXT NOT NULL,
     stage SMALLINT NOT NULL CHECK (stage IN (1, 2, 3)), -- 1 = monochrome, 2 = grayscale, 3 = color
-    grid_size SMALLINT NOT NULL CHECK (grid_size > 0),
+    grid_size SMALLINT NOT NULL CHECK (grid_size BETWEEN 4 AND 16),
     candidate_a JSONB NOT NULL,       -- Stage 1: flat int array [0..3] of length N*N
     candidate_b JSONB NOT NULL,
     winner CHAR(1) NOT NULL CHECK (winner IN ('A', 'B')),
@@ -354,7 +354,7 @@ export async function recordMlFeedback(
   if (stage !== 1 && stage !== 2 && stage !== 3) {
     throw new Error(`Invalid ML feedback stage: ${String(stage)}`);
   }
-  if (!Number.isInteger(gridSize) || gridSize <= 0) {
+  if (!Number.isInteger(gridSize) || gridSize < 4 || gridSize > 16) {
     throw new Error(`Invalid ML feedback gridSize: ${String(gridSize)}`);
   }
   const expectedLength = gridSize * gridSize;

@@ -13,7 +13,7 @@ import {
   type DbClient,
 } from "../src/server/db.ts";
 import { normalizeNickname, validateNickname } from "../src/server/nickname.ts";
-import { validateStatePayload } from "../src/server/routes.ts";
+import { validateMlFeedbackPayload, validateStatePayload } from "../src/server/routes.ts";
 import {
   getSecret,
   hashRecoveryCode,
@@ -1190,7 +1190,13 @@ describe("API integration (/api/leaderboard)", () => {
 
     await initSchema(spyDb);
 
-    expect(executedSql.some((sql) => sql.includes("CREATE TABLE IF NOT EXISTS ml_feedback"))).toBe(true);
+    const createMlFeedbackSql = executedSql.find((sql) =>
+      sql.includes("CREATE TABLE IF NOT EXISTS ml_feedback"),
+    );
+    expect(createMlFeedbackSql).toBeDefined();
+    expect(createMlFeedbackSql).toContain("CHECK (stage IN (1, 2, 3))");
+    expect(createMlFeedbackSql).toContain("CHECK (grid_size BETWEEN 4 AND 16)");
+    expect(createMlFeedbackSql).toContain("CHECK (winner IN ('A', 'B'))");
     expect(executedSql.some((sql) => sql.includes("CREATE INDEX IF NOT EXISTS idx_ml_feedback_stage_created"))).toBe(true);
   });
 
@@ -1236,6 +1242,26 @@ describe("API integration (/api/leaderboard)", () => {
         winner: "A",
       }),
     ).rejects.toThrow(/length 16/);
+
+    await expect(
+      recordMlFeedback(spyDb, "user-123", {
+        stage: 1,
+        gridSize: 3,
+        candidateA: new Array<number>(9).fill(0),
+        candidateB: new Array<number>(9).fill(1),
+        winner: "A",
+      }),
+    ).rejects.toThrow(/gridSize/i);
+
+    await expect(
+      recordMlFeedback(spyDb, "user-123", {
+        stage: 1,
+        gridSize: 17,
+        candidateA: new Array<number>(289).fill(0),
+        candidateB: new Array<number>(289).fill(1),
+        winner: "A",
+      }),
+    ).rejects.toThrow(/gridSize/i);
   });
 });
 
@@ -1263,14 +1289,15 @@ describe("API integration (/api/ml/feedback)", () => {
     });
   });
 
-  it("persists valid Stage 1 ML feedback with HttpOnly session userId and returns 201", async () => {
+  it("persists valid Stage 1 ML feedback with HttpOnly session userId and ignores req.body.userId", async () => {
     const candidateA = new Array<number>(16).fill(0);
-    const candidateB = new Array<number>(16).fill(3);
+    const candidateB = [1, ...new Array<number>(15).fill(0)];
 
     const res = await fetch(`${baseUrl}/api/ml/feedback`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        userId: "spoofed-body-user",
         stage: 1,
         gridSize: 4,
         candidateA,
@@ -1282,8 +1309,15 @@ describe("API integration (/api/ml/feedback)", () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as { ok: boolean; id: number };
     expect(body).toEqual({ ok: true, id: 1 });
-    expect(res.headers.get("set-cookie")).toMatch(/sid=/);
+    const setCookie = res.headers.get("set-cookie") ?? "";
+    expect(setCookie).toMatch(/^sid=[^;]+; HttpOnly;/);
+    const sidToken = parseCookies(setCookie.split(";")[0]).sid;
+    const verifiedUserId = verifySignedToken(sidToken);
+    expect(verifiedUserId).toBeTruthy();
+
     expect(db.mlFeedback).toHaveLength(1);
+    expect(db.mlFeedback[0].user_id).toBe(verifiedUserId);
+    expect(db.mlFeedback[0].user_id).not.toBe("spoofed-body-user");
     expect(db.mlFeedback[0].winner).toBe("B");
     expect(db.mlFeedback[0].stage).toBe(1);
     expect(db.mlFeedback[0].grid_size).toBe(4);
@@ -1311,17 +1345,96 @@ describe("API integration (/api/ml/feedback)", () => {
       });
       expect(res.status).toBe(400);
     }
+
+    // Reject array JSON bodies and sparse arrays.
+    const arrayBodyRes = await fetch(`${baseUrl}/api/ml/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify([]),
+    });
+    expect(arrayBodyRes.status).toBe(400);
+    expect(
+      validateMlFeedbackPayload({
+        stage: 1,
+        gridSize: 4,
+        candidateA: new Array<number>(16),
+        candidateB: validB,
+        winner: "A",
+      }).ok,
+    ).toBe(false);
+
+    // Reject D4-equivalent Stage 1 pairs (90° CW rotation and horizontal flip).
+    const baseGrid = [0, 1, 2, 3, 0, 0, 1, 2, 3, 2, 1, 0, 1, 3, 2, 1];
+    const rotatedCw90 = [2, 0, 1, 1, 0, 3, 1, 2, 3, 2, 2, 3, 2, 1, 3, 0];
+    const flippedVerticalAxis = [2, 3, 0, 1, 3, 0, 1, 1, 1, 0, 3, 2, 0, 3, 2, 0];
+    for (const equivalent of [rotatedCw90, flippedVerticalAxis]) {
+      const d4Res = await fetch(`${baseUrl}/api/ml/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stage: 1,
+          gridSize: 4,
+          candidateA: baseGrid,
+          candidateB: equivalent,
+          winner: "A",
+        }),
+      });
+      expect(d4Res.status).toBe(400);
+    }
+
+    // Reject Stage 2 and Stage 3 until dedicated validators are implemented (no loose passthrough).
+    for (const unsupportedStage of [2, 3]) {
+      const stageRes = await fetch(`${baseUrl}/api/ml/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stage: unsupportedStage,
+          gridSize: 4,
+          candidateA: [0.5, ...new Array<number>(15).fill(0.25)],
+          candidateB: new Array<number>(16).fill(0.75),
+          winner: "B",
+        }),
+      });
+      expect(stageRes.status).toBe(400);
+    }
+
+    const malformedJsonRes = await fetch(`${baseUrl}/api/ml/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{malformed",
+    });
+    expect(malformedJsonRes.status).toBe(400);
+
+    // Reject oversized JSON payloads (> 32kb) with 413.
+    const oversizedRes = await fetch(`${baseUrl}/api/ml/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        stage: 1,
+        gridSize: 4,
+        candidateA: validA,
+        candidateB: [1, ...validA.slice(1)],
+        winner: "A",
+        padding: "x".repeat(33 * 1024),
+      }),
+    });
+    expect(oversizedRes.status).toBe(413);
+
     expect(db.mlFeedback).toHaveLength(0);
   });
 
   it("rate limits ML feedback votes after 60 requests per 60 seconds per IP", async () => {
     const candidateA = new Array<number>(16).fill(0);
-    const candidateB = new Array<number>(16).fill(2);
+    const candidateB = [2, ...new Array<number>(15).fill(0)];
 
     for (let i = 0; i < 60; i++) {
+      // Spoofing differing leftmost X-Forwarded-For values must still map to the proxy-appended IP (10.0.0.77).
       const res = await fetch(`${baseUrl}/api/ml/feedback`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": `198.51.100.${i}, 10.0.0.77`,
+        },
         body: JSON.stringify({
           stage: 1,
           gridSize: 4,
@@ -1335,7 +1448,10 @@ describe("API integration (/api/ml/feedback)", () => {
 
     const throttled = await fetch(`${baseUrl}/api/ml/feedback`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forwarded-For": "203.0.113.99, 10.0.0.77",
+      },
       body: JSON.stringify({
         stage: 1,
         gridSize: 4,
