@@ -20,6 +20,7 @@ import {
   getUserNickname,
   hasAchievedState,
   listStates,
+  ML_ALLOWED_GRID_SIDES,
   recordMlFeedback,
   setRecoveryHash,
   setUserNickname,
@@ -36,8 +37,8 @@ import {
 } from "./session.ts";
 
 export const MIN_GRID_SIDE = 4;
-export const MAX_GRID_SIDE = 16;
-export const ALLOWED_GRID_SIDES: ReadonlySet<number> = new Set([4, 6, 8, 12, 16]);
+export const MAX_GRID_SIDE = 128;
+export const ALLOWED_GRID_SIDES: ReadonlySet<number> = new Set([4, 6, 8, 12, 16, 24, 64, 128]);
 const STATE_TOKEN_REGEX = /^[0-4]$/;
 const TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
@@ -549,12 +550,11 @@ export function validateMlFeedbackPayload(body: unknown): MlFeedbackValidationRe
   if (
     typeof gridSize !== "number" ||
     !Number.isInteger(gridSize) ||
-    gridSize < MIN_GRID_SIDE ||
-    gridSize > MAX_GRID_SIDE
+    !ML_ALLOWED_GRID_SIDES.has(gridSize)
   ) {
     return {
       ok: false,
-      error: `Invalid gridSize: expected integer between ${MIN_GRID_SIDE} and ${MAX_GRID_SIDE}.`,
+      error: `Invalid gridSize: expected one of ${Array.from(ML_ALLOWED_GRID_SIDES).join(", ")}.`,
     };
   }
 
@@ -605,7 +605,7 @@ export function createMlRouter({ db, getNow = () => new Date() }: RouterDeps): R
     ML_FEEDBACK_MAX_ATTEMPTS,
   );
 
-  router.post("/feedback", express.json({ limit: "32kb" }), async (req, res, next) => {
+  router.post("/feedback", express.json({ limit: "256kb" }), async (req, res, next) => {
     if (!allowFeedbackVote(getClientIp(req))) {
       res.status(429).json({ error: "Too many feedback votes. Please try again later." });
       return;

@@ -25,6 +25,9 @@ export const GRID_SIZE_MULTIPLIERS: Readonly<Record<number, number>> = {
   8: 2,
   12: 3,
   16: 4,
+  24: 6,
+  64: 16,
+  128: 32,
 };
 
 /**

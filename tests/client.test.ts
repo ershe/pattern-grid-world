@@ -14,9 +14,13 @@ import { createGridController } from "../src/client/js/app/grid.ts";
 import { createMobileNavController } from "../src/client/js/app/mobile-nav.ts";
 import { createStatsController } from "../src/client/js/app/stats.ts";
 import { createStatusToast } from "../src/client/js/app/status-toast.ts";
+import { getDailyProgress, recordDailyCompletion } from "../src/client/js/app/storage.ts";
 import { createMlArena, renderMonochromeGridSvg } from "../src/client/js/ml/arena.ts";
+import { generatePuzzle } from "../src/client/js/ml/daily-puzzle.ts";
 import { createSeedState, decodeStateToGrid, growPattern } from "../src/client/js/ml/generator-nca.ts";
 import { loadSession } from "../src/client/js/ml/runtime.ts";
+import { createScreensaver } from "../src/client/js/ml/screensaver.ts";
+import { detectGridCohesion, isTransformInvariant } from "../src/client/js/symmetry/index.ts";
 
 describe("createStatsController (jsdom)", () => {
   beforeEach(() => {
@@ -619,6 +623,80 @@ describe("createMlArena (jsdom)", () => {
     expect(statusElement.classList.contains("text-red-400")).toBe(true);
   });
 
+  it("reveals secret 64x64 and 128x128 ML grid sizes on Shift+M or title dblclick and switches arena generation", async () => {
+    document.body.innerHTML = `
+      <button id="open-arena" type="button">Arena</button>
+      <dialog id="ml-arena-dialog">
+        <h2 id="ml-arena-title">Form Arena</h2>
+        <span id="ml-arena-size-badge">4×4</span>
+        <span id="ml-arena-counter">0 rated</span>
+        <div id="ml-arena-secret-sizes" class="hidden">
+          <button type="button" data-ml-grid-size="" aria-pressed="true" class="ml-secret-size-btn">Grid</button>
+          <button type="button" data-ml-grid-size="64" aria-pressed="false" class="ml-secret-size-btn">64×64</button>
+          <button type="button" data-ml-grid-size="128" aria-pressed="false" class="ml-secret-size-btn">128×128</button>
+        </div>
+        <p id="ml-arena-status"></p>
+        <button id="close-ml-arena" type="button">Close</button>
+        <button id="ml-arena-vote-a" type="button"><div id="ml-arena-board-a"></div></button>
+        <button id="ml-arena-vote-b" type="button"><div id="ml-arena-board-b"></div></button>
+        <button id="ml-arena-skip" type="button">Skip</button>
+      </dialog>
+    `;
+
+    const submitFeedback = vi.fn().mockResolvedValue({ ok: true, id: 1 });
+    const generatePair = vi.fn(async (gridSize: number) => {
+      const len = gridSize * gridSize;
+      return [new Array<number>(len).fill(0), new Array<number>(len).fill(1)] as [number[], number[]];
+    });
+
+    const dialog = document.getElementById("ml-arena-dialog") as HTMLDialogElement;
+    const secretSizes = document.getElementById("ml-arena-secret-sizes")!;
+    const arena = createMlArena({
+      dialog,
+      openButton: document.getElementById("open-arena") as HTMLButtonElement,
+      closeButton: document.getElementById("close-ml-arena") as HTMLButtonElement,
+      candidateAButton: document.getElementById("ml-arena-vote-a") as HTMLButtonElement,
+      candidateBButton: document.getElementById("ml-arena-vote-b") as HTMLButtonElement,
+      candidateAContainer: document.getElementById("ml-arena-board-a")!,
+      candidateBContainer: document.getElementById("ml-arena-board-b")!,
+      skipButton: document.getElementById("ml-arena-skip") as HTMLButtonElement,
+      counterElement: document.getElementById("ml-arena-counter")!,
+      sizeBadgeElement: document.getElementById("ml-arena-size-badge"),
+      statusElement: document.getElementById("ml-arena-status")!,
+      secretSizesContainer: secretSizes,
+      secretSizeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>(".ml-secret-size-btn")),
+      secretToggleTrigger: document.getElementById("ml-arena-title"),
+      getGridSize: () => 24,
+      submitFeedback,
+      generatePair,
+    });
+
+    await arena.open();
+    expect(generatePair).toHaveBeenLastCalledWith(24);
+    expect(document.getElementById("ml-arena-size-badge")?.textContent).toBe("24×24");
+    expect(dialog.classList.contains("max-w-4xl")).toBe(true);
+    expect(secretSizes.classList.contains("hidden")).toBe(true);
+
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "M", shiftKey: true }));
+    expect(secretSizes.classList.contains("hidden")).toBe(false);
+
+    (document.querySelector('[data-ml-grid-size="64"]') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(generatePair).toHaveBeenLastCalledWith(64);
+    expect(document.getElementById("ml-arena-size-badge")?.textContent).toBe("64×64");
+    expect(dialog.classList.contains("max-w-6xl")).toBe(true);
+
+    (document.getElementById("ml-arena-vote-a") as HTMLButtonElement).click();
+    await Promise.resolve();
+    expect(submitFeedback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ stage: 1, gridSize: 64, winner: "A" }),
+    );
+
+    (document.querySelector('[data-ml-grid-size="128"]') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(generatePair).toHaveBeenLastCalledWith(128);
+  });
+
   it("creates 16-channel seed tensors and decodes 0..3 logits to 1..4 app states", () => {
     const seed = createSeedState(4, "center");
     expect(seed).toBeInstanceOf(Float32Array);
@@ -687,5 +765,231 @@ describe("createMlArena (jsdom)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("createScreensaver (jsdom)", () => {
+  afterEach(() => {
+    document.body.style.overflow = "";
+    vi.restoreAllMocks();
+  });
+
+  it("mounts a single-path 16x16 SVG overlay, locks scroll, evolves, and closes via X or Escape", async () => {
+    document.body.innerHTML = `<button id="launch-screensaver" type="button">Launch</button>`;
+    document.body.style.overflow = "auto";
+
+    const returnFocusTo = document.getElementById("launch-screensaver") as HTMLButtonElement;
+    const stepRunner = vi.fn(async (state: Float32Array) => new Float32Array(state));
+    const screensaver = createScreensaver({
+      gridSize: 16,
+      stepIntervalMs: 10,
+      returnFocusTo,
+      stepRunner,
+    });
+
+    expect(screensaver.isOpen()).toBe(false);
+    await screensaver.open();
+    expect(screensaver.isOpen()).toBe(true);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    const overlay = document.getElementById("ml-screensaver-overlay")!;
+    expect(overlay).not.toBeNull();
+    const svg = overlay.querySelector("svg[viewBox='0 0 16 16']");
+    expect(svg).not.toBeNull();
+    const path = svg?.querySelector("path");
+    expect(path?.getAttribute("d")?.match(/Z/g)).toHaveLength(256);
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(stepRunner).toHaveBeenCalled();
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(screensaver.isOpen()).toBe(false);
+    expect(document.getElementById("ml-screensaver-overlay")).toBeNull();
+    expect(document.body.style.overflow).toBe("auto");
+    expect(document.activeElement).toBe(returnFocusTo);
+
+    await screensaver.open();
+    (document.getElementById("close-ml-screensaver") as HTMLButtonElement).click();
+    expect(screensaver.isOpen()).toBe(false);
+    screensaver.destroy();
+  });
+});
+
+describe("daily-puzzle & puzzle mode (jsdom)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("generates deterministic daily puzzles per UTC date and distinct puzzles across dates", async () => {
+    const failingRunner = async () => {
+      throw new Error("ONNX unavailable");
+    };
+    const dec15 = new Date("2026-12-15T10:00:00Z");
+    const dec15Later = new Date("2026-12-15T23:59:59Z");
+    const dec16 = new Date("2026-12-16T00:00:00Z");
+
+    const p1 = await generatePuzzle({
+      mode: "daily",
+      gridSize: 6,
+      date: dec15,
+      ncaStepRunner: failingRunner,
+    });
+    const p2 = await generatePuzzle({
+      mode: "daily",
+      gridSize: 6,
+      date: dec15Later,
+      ncaStepRunner: failingRunner,
+    });
+    const p3 = await generatePuzzle({
+      mode: "daily",
+      gridSize: 6,
+      date: dec16,
+      ncaStepRunner: failingRunner,
+    });
+
+    expect(p1.usedFallback).toBe(true);
+    expect(p1.solution).toEqual(p2.solution);
+    expect(p1.initialStates).toEqual(p2.initialStates);
+    expect(p1.lockedMask).toEqual(p2.lockedMask);
+    expect(p1.solution).not.toEqual(p3.solution);
+    expect(detectGridCohesion(p1.solution, 6).achieved).toBe(true);
+  });
+
+  it("supports odd grids with diagonal-only symmetry and verifies missing-tiles and scrambled-quadrant masks", async () => {
+    const failingRunner = async () => {
+      throw new Error("ONNX unavailable");
+    };
+
+    const oddPuzzle = await generatePuzzle({
+      mode: "infinite",
+      gridSize: 5,
+      seed: 12345,
+      maskMode: "missing-tiles",
+      ncaStepRunner: failingRunner,
+    });
+    expect(["Diagonal Symmetry", "Anti-Diagonal Symmetry"]).toContain(oddPuzzle.targetSymmetry);
+    const hasDiag =
+      isTransformInvariant(oddPuzzle.solution, 5, "RMD") ||
+      isTransformInvariant(oddPuzzle.solution, 5, "RAD");
+    expect(hasDiag).toBe(true);
+
+    const missingPuzzle = await generatePuzzle({
+      mode: "infinite",
+      gridSize: 8,
+      seed: 99,
+      maskMode: "missing-tiles",
+      ncaStepRunner: failingRunner,
+    });
+    const clearedCount = missingPuzzle.lockedMask.filter((locked) => !locked).length;
+    const ratio = clearedCount / 64;
+    expect(ratio).toBeGreaterThanOrEqual(0.4);
+    expect(ratio).toBeLessThanOrEqual(0.6);
+    missingPuzzle.lockedMask.forEach((locked, i) => {
+      if (!locked) expect(missingPuzzle.initialStates[i]).toBe(0);
+      else expect(missingPuzzle.initialStates[i]).toBe(missingPuzzle.solution[i]);
+    });
+
+    const quadPuzzle = await generatePuzzle({
+      mode: "infinite",
+      gridSize: 6,
+      seed: 777,
+      maskMode: "scrambled-quadrant",
+      ncaStepRunner: failingRunner,
+    });
+    const unlockedCount = quadPuzzle.lockedMask.filter((locked) => !locked).length;
+    expect(unlockedCount).toBe(9);
+    quadPuzzle.lockedMask.forEach((locked, i) => {
+      if (locked) expect(quadPuzzle.initialStates[i]).toBe(quadPuzzle.solution[i]);
+      else expect(quadPuzzle.initialStates[i]).not.toBe(quadPuzzle.solution[i]);
+    });
+  });
+
+  it("enforces locked clue cells in createGridController and unlocks on exitPuzzleMode", () => {
+    document.body.innerHTML = `
+      <div id="live-stats" class="hidden">
+        <span id="live-clock">0.0s</span>
+        <span id="live-triggers">0 triggers</span>
+      </div>
+      <span id="total-score">0 pts</span>
+      <button id="toggle-erase-mode" type="button">Erase</button>
+      <div id="triangle-grid"></div>
+    `;
+
+    const stats = createStatsController({
+      liveStatsElement: document.getElementById("live-stats")!,
+      liveClockElement: document.getElementById("live-clock")!,
+      liveTriggersElement: document.getElementById("live-triggers")!,
+      totalScoreElement: document.getElementById("total-score")!,
+      initialScore: 0,
+    });
+
+    const onSolved = vi.fn();
+    const grid = createGridController({
+      gridElement: document.getElementById("triangle-grid")!,
+      gridSizeButtons: [],
+      toggleEraseButton: document.getElementById("toggle-erase-mode") as HTMLButtonElement,
+      stats,
+      onStatus: vi.fn(),
+      onCohesionAchieved: vi.fn(),
+    });
+
+    const mandala = [
+      1, 1, 2, 2,
+      1, 1, 2, 2,
+      4, 4, 3, 3,
+      4, 4, 3, 3,
+    ];
+    const initial = [...mandala];
+    initial[0] = 0; // Only cell 0 is unlocked
+    const lockedMask = mandala.map((_, idx) => idx !== 0);
+
+    grid.startPuzzle(4, initial, lockedMask, "Quad-Axis Mandala", onSolved);
+    expect(grid.isPuzzleMode()).toBe(true);
+
+    const cells = grid.getCells();
+    expect(cells[1].classList.contains("puzzle-clue")).toBe(true);
+    expect(cells[0].classList.contains("puzzle-clue")).toBe(false);
+
+    // Locked cell 1 must ignore click and Space
+    cells[1].click();
+    cells[1].dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(grid.getStates()[1]).toBe(1);
+
+    // Unlocked cell 0 can be solved to state 1 via Space
+    cells[0].dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(grid.getStates()[0]).toBe(1);
+    expect(onSolved).toHaveBeenCalledWith("Quad-Axis Mandala");
+    expect(grid.isReadOnly()).toBe(true);
+
+    grid.exitPuzzleMode();
+    expect(grid.isPuzzleMode()).toBe(false);
+    expect(cells[1].classList.contains("puzzle-clue")).toBe(false);
+  });
+
+  it("tracks consecutive daily challenge streaks in localStorage", () => {
+    const day1 = recordDailyCompletion({
+      dateKey: "2026-12-14",
+      gridSize: 4,
+      symmetry: "Quad-Axis Mandala",
+      durationMs: 5000,
+      triggers: 8,
+    });
+    expect(day1.currentStreak).toBe(1);
+
+    const day2 = recordDailyCompletion({
+      dateKey: "2026-12-15",
+      gridSize: 4,
+      symmetry: "4-Fold Pinwheel Symmetry",
+      durationMs: 4200,
+      triggers: 7,
+    });
+    expect(day2.currentStreak).toBe(2);
+    expect(day2.longestStreak).toBe(2);
+    expect(getDailyProgress().completed["2026-12-15"].durationMs).toBe(4200);
   });
 });

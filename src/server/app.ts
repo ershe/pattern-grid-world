@@ -38,7 +38,7 @@ export function createApp({
   app.set("trust proxy", 1);
 
   app.use(express.static(publicDir));
-  app.use(express.json({ limit: "32kb" }));
+  app.use(express.json({ limit: "256kb" }));
   app.use("/api/leaderboard", createLeaderboardRouter({ db }));
   app.use("/api", sessionMiddleware);
   app.use("/api/states", createStatesRouter({ db, getNow }));

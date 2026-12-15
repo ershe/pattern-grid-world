@@ -11,7 +11,7 @@ import {
 import type { ActiveCellState, CellState, PointSymmetryKind } from "./types.ts";
 
 /**
- * Deterministically generates an N×N grid (4 <= N <= 16) that satisfies ONLY the target
+ * Deterministically generates an N×N grid (4 <= N <= 128) that satisfies ONLY the target
  * symmetry group and avoids accidental supergroups and 2×2 periodic tessellation.
  */
 export function generateSymmetricGrid(
@@ -23,8 +23,8 @@ export function generateSymmetricGrid(
   if (!spec) {
     throw new Error(`Unknown symmetry kind: ${kind}`);
   }
-  if (!Number.isInteger(n) || n < 4 || n > 16 || n % 2 !== 0) {
-    throw new Error(`Only even grid sizes between 4 and 16 are allowed (received ${n})`);
+  if (!Number.isInteger(n) || n < 4 || n > 128 || n % 2 !== 0) {
+    throw new Error(`Only even grid sizes between 4 and 128 are allowed (received ${n})`);
   }
 
   const pick = (choices: readonly ActiveCellState[]): ActiveCellState =>

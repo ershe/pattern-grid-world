@@ -98,12 +98,14 @@ const CREATE_SPEED_INDEX_SQL = `
   ON statetb (achievement, grid_size, duration_ms ASC, triggers ASC)
 `;
 
+export const ML_ALLOWED_GRID_SIDES: ReadonlySet<number> = new Set([4, 6, 8, 12, 16, 24, 64, 128]);
+
 const CREATE_ML_FEEDBACK_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS ml_feedback (
     id SERIAL PRIMARY KEY,
     user_id TEXT NOT NULL,
     stage SMALLINT NOT NULL CHECK (stage IN (1, 2, 3)), -- 1 = monochrome, 2 = grayscale, 3 = color
-    grid_size SMALLINT NOT NULL CHECK (grid_size BETWEEN 4 AND 16),
+    grid_size SMALLINT NOT NULL CHECK (grid_size IN (4, 6, 8, 12, 16, 24, 64, 128)),
     candidate_a JSONB NOT NULL,       -- Stage 1: flat int array [0..3] of length N*N
     candidate_b JSONB NOT NULL,
     winner CHAR(1) NOT NULL CHECK (winner IN ('A', 'B')),
@@ -250,6 +252,10 @@ export async function initSchema(db: DbClient): Promise<void> {
   await db.query(CREATE_USER_POINTS_INDEX_SQL);
   await db.query(CREATE_SPEED_INDEX_SQL);
   await db.query(CREATE_ML_FEEDBACK_TABLE_SQL);
+  await db.query("ALTER TABLE ml_feedback DROP CONSTRAINT IF EXISTS ml_feedback_grid_size_check");
+  await db.query(
+    "ALTER TABLE ml_feedback ADD CONSTRAINT ml_feedback_grid_size_check CHECK (grid_size IN (4, 6, 8, 12, 16, 24, 64, 128))",
+  );
   await db.query(CREATE_ML_FEEDBACK_INDEX_SQL);
   await backfillDiodeVectors(db);
 }
@@ -354,7 +360,7 @@ export async function recordMlFeedback(
   if (stage !== 1 && stage !== 2 && stage !== 3) {
     throw new Error(`Invalid ML feedback stage: ${String(stage)}`);
   }
-  if (!Number.isInteger(gridSize) || gridSize < 4 || gridSize > 16) {
+  if (!Number.isInteger(gridSize) || !ML_ALLOWED_GRID_SIDES.has(gridSize)) {
     throw new Error(`Invalid ML feedback gridSize: ${String(gridSize)}`);
   }
   const expectedLength = gridSize * gridSize;

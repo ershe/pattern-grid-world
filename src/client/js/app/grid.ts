@@ -1,6 +1,9 @@
 import {
+  SYMMETRY_SPECS,
   detectGridCohesion,
   evaluateGridSynergy,
+  isTransformInvariant,
+  type PointSymmetryKind,
   type SymmetryKind,
   type SynergyCellTheme,
 } from "../symmetry/index.ts";
@@ -73,10 +76,22 @@ export interface GridController {
   serializeState: () => string;
   scheduleCohesionReset: (delayMs: number, onComplete: () => void) => boolean;
   getCells: () => HTMLButtonElement[];
+  getStates: () => number[];
   getCurrentSide: () => number;
   isReadOnly: () => boolean;
   isEraseMode: () => boolean;
   setEraseMode: (enabled: boolean) => void;
+  isPuzzleMode: () => boolean;
+  startPuzzle: (
+    side: number,
+    initialStates: readonly number[],
+    lockedMask: readonly boolean[],
+    targetSymmetry: SymmetryKind,
+    onSolved: (kind: SymmetryKind) => void,
+  ) => void;
+  resetPuzzle: (initialStates: readonly number[], lockedMask: readonly boolean[]) => void;
+  lockClueCell: (cellIdx: number, state: number) => void;
+  exitPuzzleMode: () => void;
 }
 
 interface PointerGridPosition {
@@ -162,6 +177,38 @@ export function createGridController({
   let cachedGridRect: DOMRect | null = null;
   let lastHoveredTitleIdx = -1;
   let renderRafId: number | null = null;
+  let puzzleLockedMask: boolean[] | null = null;
+  let puzzleTargetSymmetry: SymmetryKind | null = null;
+  let puzzleOnSolved: ((kind: SymmetryKind) => void) | null = null;
+
+  function isCellLocked(cellIdx: number): boolean {
+    return Boolean(puzzleLockedMask?.[cellIdx]);
+  }
+
+  function applyLockedMaskStyles(): void {
+    for (let i = 0; i < cellElements.length; i++) {
+      const locked = isCellLocked(i);
+      const cell = cellElements[i];
+      cell.classList.toggle("puzzle-clue", locked);
+      if (locked) {
+        cell.setAttribute("aria-disabled", "true");
+      } else {
+        cell.removeAttribute("aria-disabled");
+      }
+    }
+  }
+
+  function satisfiesTargetSymmetry(
+    states: readonly number[],
+    side: number,
+    target: SymmetryKind,
+    detected: SymmetryKind,
+  ): boolean {
+    if (detected === target) return true;
+    const spec = SYMMETRY_SPECS[target as PointSymmetryKind];
+    if (!spec) return false;
+    return spec.generators.every((gen) => isTransformInvariant(states, side, gen));
+  }
 
   const canvas = document.createElement("canvas");
   canvas.className = "triangle-canvas";
@@ -473,6 +520,19 @@ export function createGridController({
 
     if (checkCohesion && !isResetting) {
       const cohesion = detectGridCohesion(cellStates, currentGridSide);
+      if (puzzleOnSolved && puzzleTargetSymmetry) {
+        if (
+          cohesion.achieved &&
+          cohesion.kind &&
+          satisfiesTargetSymmetry(cellStates, currentGridSide, puzzleTargetSymmetry, cohesion.kind)
+        ) {
+          setReadOnlyMode(true);
+          stats.stopClock(false);
+          puzzleOnSolved(cohesion.kind);
+        }
+        return;
+      }
+
       if (cohesion.achieved && cohesion.kind) {
         if (isAlreadyAchieved?.(serializeState())) {
           onStatus("Pattern sequence already achieved — try a different variation.");
@@ -735,6 +795,7 @@ export function createGridController({
 
     invalidateGridRect();
     const cellIdx = Number(cell.dataset.cellIdx);
+    if (isCellLocked(cellIdx)) return;
     isPointerDragging = true;
     suppressNextClick = true;
     lastPointerActionMs = performance.now();
@@ -763,7 +824,12 @@ export function createGridController({
       return;
     }
     if (isResetting) return;
-    triggerCellInteraction(Number(cell.dataset.cellIdx), event);
+    const cellIdx = Number(cell.dataset.cellIdx);
+    if (isCellLocked(cellIdx)) {
+      onStatus("Clue cell is locked.");
+      return;
+    }
+    triggerCellInteraction(cellIdx, event);
   });
 
   gridElement.addEventListener("contextmenu", (event) => {
@@ -773,6 +839,7 @@ export function createGridController({
     if (!cell || !gridElement.contains(cell)) return;
 
     const cellIdx = Number(cell.dataset.cellIdx);
+    if (isCellLocked(cellIdx)) return;
     if (cellStates[cellIdx] !== 0) {
       stats.startClock();
       stats.incrementTriggers();
@@ -799,7 +866,7 @@ export function createGridController({
         onStatus("Completed pattern is read-only. Click Clear to start a new grid.");
         return;
       }
-      if (isResetting) return;
+      if (isResetting || isCellLocked(cellIdx)) return;
       stats.startClock();
       stats.incrementTriggers();
       if (event.shiftKey) {
@@ -814,7 +881,7 @@ export function createGridController({
 
     if (event.key === "Backspace" || event.key === "Delete") {
       event.preventDefault();
-      if (isReadOnlyPattern || isResetting) return;
+      if (isReadOnlyPattern || isResetting || isCellLocked(cellIdx)) return;
       if (cellStates[cellIdx] !== 0) {
         stats.startClock();
         stats.incrementTriggers();
@@ -828,7 +895,7 @@ export function createGridController({
   window.addEventListener("pointermove", (event) => {
     if (!isPointerDragging || isReadOnlyPattern || isResetting) return;
     const pos = getPointerGridPosition(event);
-    if (!pos || dragVisitedCells.has(pos.cellIdx)) return;
+    if (!pos || dragVisitedCells.has(pos.cellIdx) || isCellLocked(pos.cellIdx)) return;
     dragVisitedCells.add(pos.cellIdx);
     triggerCellInteraction(pos.cellIdx, event);
   });
@@ -856,6 +923,53 @@ export function createGridController({
     });
   });
 
+  function startPuzzle(
+    side: number,
+    initialStates: readonly number[],
+    lockedMask: readonly boolean[],
+    targetSymmetry: SymmetryKind,
+    onSolved: (kind: SymmetryKind) => void,
+  ): void {
+    cancelCohesionReset();
+    if (side !== currentGridSide || cellElements.length !== side * side) {
+      buildGrid(side);
+    }
+    puzzleLockedMask = [...lockedMask];
+    puzzleTargetSymmetry = targetSymmetry;
+    puzzleOnSolved = onSolved;
+    stats.stopClock(true);
+    stats.resetAttempt();
+    renderStates(initialStates);
+    applyLockedMaskStyles();
+    focusTopLeftCell();
+  }
+
+  function resetPuzzle(initialStates: readonly number[], lockedMask: readonly boolean[]): void {
+    cancelCohesionReset();
+    stats.stopClock(true);
+    stats.resetAttempt();
+    puzzleLockedMask = [...lockedMask];
+    renderStates(initialStates);
+    applyLockedMaskStyles();
+    focusTopLeftCell();
+  }
+
+  function lockClueCell(cellIdx: number, state: number): void {
+    if (!puzzleLockedMask || cellIdx < 0 || cellIdx >= cellElements.length) return;
+    puzzleLockedMask[cellIdx] = true;
+    applyCellStateByIndex(cellIdx, state);
+    applyLockedMaskStyles();
+    updateSynergy();
+  }
+
+  function exitPuzzleMode(): void {
+    puzzleLockedMask = null;
+    puzzleTargetSymmetry = null;
+    puzzleOnSolved = null;
+    applyLockedMaskStyles();
+    clearGrid();
+  }
+
   return {
     buildGrid,
     clearGrid,
@@ -864,9 +978,15 @@ export function createGridController({
     serializeState,
     scheduleCohesionReset,
     getCells,
+    getStates: () => [...cellStates],
     getCurrentSide: () => currentGridSide,
     isReadOnly: () => isReadOnlyPattern,
     isEraseMode: () => isEraseMode,
     setEraseMode,
+    isPuzzleMode: () => puzzleOnSolved !== null,
+    startPuzzle,
+    resetPuzzle,
+    lockClueCell,
+    exitPuzzleMode,
   };
 }

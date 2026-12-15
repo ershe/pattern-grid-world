@@ -385,6 +385,17 @@ describe("D4 lattice symmetries & deterministic generator", () => {
     });
     expect(is2x2Periodic(grid, 4)).toBe(false);
   });
+
+  it("generates valid symmetric grids for 24x24 and 128x128", () => {
+    for (const side of [24, 128]) {
+      const grid = generateSymmetricGrid("Quad-Axis Mandala", side, () => 0.25);
+      expect(grid).toHaveLength(side * side);
+      expect(detectGridCohesion(grid, side)).toEqual({
+        achieved: true,
+        kind: "Quad-Axis Mandala",
+      });
+    }
+  });
 });
 
 describe("sortAndGroupPatterns", () => {

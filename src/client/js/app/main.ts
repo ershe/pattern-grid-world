@@ -13,7 +13,14 @@ import { createMlArena } from "../ml/arena.ts";
 import { createPatternsDrawer, type PatternsDrawer } from "./patterns-drawer.ts";
 import { createStatsController, formatDuration } from "./stats.ts";
 import { createStatusToast } from "./status-toast.ts";
-import { getEntryPoints, getSavedGridSide, getSavedTotalScore, persistTotalScore } from "./storage.ts";
+import {
+  getDailyProgress,
+  getEntryPoints,
+  getSavedGridSide,
+  getSavedTotalScore,
+  persistTotalScore,
+  recordDailyCompletion,
+} from "./storage.ts";
 
 function requireElement<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -295,10 +302,222 @@ gridElement.addEventListener("keydown", (event) => {
   }
 });
 document.querySelectorAll<HTMLButtonElement>(".grid-size-btn").forEach((button) => {
-  button.addEventListener("click", cancelActiveNcaGrowth);
+  button.addEventListener("click", () => {
+    cancelActiveNcaGrowth();
+    labMenu.close();
+  });
+});
+
+const labMenu = createActionsMenuController({
+  menuElement: requireElement<HTMLElement>("lab-menu"),
+  toggleButton: requireElement<HTMLButtonElement>("toggle-lab-menu"),
+});
+
+const screenSaverButton = requireElement<HTMLButtonElement>("toggle-screen-saver");
+let activeScreensaverPromise: Promise<import("../ml/screensaver.ts").ScreensaverController> | null = null;
+
+screenSaverButton.addEventListener("click", async () => {
+  labMenu.close();
+  cancelActiveNcaGrowth();
+  if (!activeScreensaverPromise) {
+    activeScreensaverPromise = import("../ml/screensaver.ts").then(({ createScreensaver }) =>
+      createScreensaver({
+        returnFocusTo: requireElement<HTMLButtonElement>("toggle-lab-menu"),
+      }),
+    );
+  }
+  const screensaver = await activeScreensaverPromise;
+  await screensaver.open();
+});
+
+const dailyPuzzleButton = requireElement<HTMLButtonElement>("open-daily-puzzle");
+const infinitePuzzleButton = requireElement<HTMLButtonElement>("open-infinite-puzzle");
+const puzzleBanner = requireElement<HTMLElement>("puzzle-banner");
+const puzzleModeLabel = requireElement<HTMLElement>("puzzle-mode-label");
+const puzzleStreakBadge = requireElement<HTMLElement>("puzzle-streak-badge");
+const puzzleTargetSymmetry = requireElement<HTMLElement>("puzzle-target-symmetry");
+const puzzleMaskSelect = requireElement<HTMLSelectElement>("puzzle-mask-select");
+const puzzleHintButton = requireElement<HTMLButtonElement>("puzzle-hint");
+const puzzleResetButton = requireElement<HTMLButtonElement>("puzzle-reset");
+const puzzleNewButton = requireElement<HTMLButtonElement>("puzzle-new");
+const puzzleExitButton = requireElement<HTMLButtonElement>("puzzle-exit");
+
+let activePuzzle: import("../ml/daily-puzzle.ts").GeneratedPuzzle | null = null;
+let puzzleRequestId = 0;
+
+function updatePuzzleBanner(): void {
+  if (!activePuzzle) {
+    puzzleBanner.classList.add("hidden");
+    puzzleBanner.classList.remove("flex");
+    return;
+  }
+
+  puzzleBanner.classList.remove("hidden");
+  puzzleBanner.classList.add("flex");
+
+  const progress = getDailyProgress();
+  if (activePuzzle.mode === "daily") {
+    const alreadyDone = Boolean(progress.completed[activePuzzle.utcDateKey]);
+    puzzleModeLabel.textContent = alreadyDone
+      ? `Daily Challenge — ${activePuzzle.utcDateKey} (Solved)`
+      : `Daily Challenge — ${activePuzzle.utcDateKey}`;
+    puzzleStreakBadge.textContent = `${progress.currentStreak}d streak`;
+    puzzleStreakBadge.classList.remove("hidden");
+    puzzleNewButton.classList.add("hidden");
+    puzzleMaskSelect.classList.add("hidden");
+  } else {
+    puzzleModeLabel.textContent = `Infinite Puzzle (${activePuzzle.gridSize}×${activePuzzle.gridSize})`;
+    puzzleStreakBadge.classList.add("hidden");
+    puzzleNewButton.classList.remove("hidden");
+    puzzleMaskSelect.classList.remove("hidden");
+    puzzleMaskSelect.value = activePuzzle.maskMode;
+  }
+
+  puzzleTargetSymmetry.textContent = `Goal: ${activePuzzle.targetSymmetry}`;
+}
+
+async function launchPuzzle(mode: "daily" | "infinite"): Promise<void> {
+  const requestId = ++puzzleRequestId;
+  const triggerBtn = mode === "daily" ? dailyPuzzleButton : infinitePuzzleButton;
+  triggerBtn.setAttribute("aria-busy", "true");
+  setStatus(mode === "daily" ? "Generating Daily Challenge..." : "Generating Infinite Puzzle...");
+
+  try {
+    const { generatePuzzle } = await import("../ml/daily-puzzle.ts");
+    const maskMode =
+      mode === "infinite" && puzzleMaskSelect.value === "scrambled-quadrant"
+        ? "scrambled-quadrant"
+        : "missing-tiles";
+
+    const puzzle = await generatePuzzle({
+      mode,
+      gridSize: grid.getCurrentSide(),
+      maskMode,
+    });
+    if (requestId !== puzzleRequestId) return;
+
+    activePuzzle = puzzle;
+    updatePuzzleBanner();
+
+    grid.startPuzzle(
+      puzzle.gridSize,
+      puzzle.initialStates,
+      puzzle.lockedMask,
+      puzzle.targetSymmetry,
+      (solvedKind) => {
+        const elapsedMs = stats.getElapsedMs();
+        const triggers = stats.getTriggerCount();
+        if (puzzle.mode === "daily") {
+          const updated = recordDailyCompletion({
+            dateKey: puzzle.utcDateKey,
+            gridSize: puzzle.gridSize,
+            symmetry: solvedKind,
+            durationMs: elapsedMs,
+            triggers,
+          });
+          updatePuzzleBanner();
+          setStatus(
+            `Daily Challenge solved (${solvedKind}) in ${formatDuration(elapsedMs)} · ${triggers} triggers · ${updated.currentStreak}d streak!`,
+          );
+        } else {
+          setStatus(
+            `Puzzle solved (${solvedKind}) in ${formatDuration(elapsedMs)} · ${triggers} triggers!`,
+          );
+        }
+      },
+    );
+
+    if (puzzle.mode === "daily") {
+      const doneToday = getDailyProgress().completed[puzzle.utcDateKey];
+      setStatus(
+        doneToday
+          ? `Daily Challenge (${puzzle.utcDateKey}) already completed today — replaying.`
+          : `Daily Challenge (${puzzle.utcDateKey}): solve for ${puzzle.targetSymmetry}.`,
+      );
+    } else {
+      setStatus(`Infinite Puzzle: solve for ${puzzle.targetSymmetry}.`);
+    }
+  } catch (err: unknown) {
+    if (requestId !== puzzleRequestId) return;
+    const msg = err instanceof Error ? err.message : "Failed to generate puzzle.";
+    setStatus(msg, true);
+  } finally {
+    triggerBtn.removeAttribute("aria-busy");
+  }
+}
+
+dailyPuzzleButton.addEventListener("click", () => {
+  labMenu.close();
+  cancelActiveNcaGrowth();
+  void launchPuzzle("daily");
+});
+
+infinitePuzzleButton.addEventListener("click", () => {
+  labMenu.close();
+  cancelActiveNcaGrowth();
+  void launchPuzzle("infinite");
+});
+
+puzzleResetButton.addEventListener("click", () => {
+  if (!activePuzzle) return;
+  grid.resetPuzzle(activePuzzle.initialStates, activePuzzle.lockedMask);
+  setStatus("Puzzle reset to starting clues.");
+});
+
+puzzleNewButton.addEventListener("click", () => {
+  void launchPuzzle("infinite");
+});
+
+puzzleMaskSelect.addEventListener("change", () => {
+  if (activePuzzle?.mode === "infinite") {
+    void launchPuzzle("infinite");
+  }
+});
+
+puzzleHintButton.addEventListener("click", () => {
+  if (!activePuzzle || grid.isReadOnly()) return;
+  const current = grid.getStates();
+  const candidates: number[] = [];
+  for (let i = 0; i < current.length; i++) {
+    if (!activePuzzle.lockedMask[i] && current[i] !== activePuzzle.solution[i]) {
+      candidates.push(i);
+    }
+  }
+  if (candidates.length === 0) {
+    setStatus("All unlocked cells already match the solution.");
+    return;
+  }
+  const idx = candidates[Math.floor(Math.random() * candidates.length)];
+  activePuzzle.lockedMask[idx] = true;
+  grid.lockClueCell(idx, activePuzzle.solution[idx]);
+  setStatus("Hint applied and locked as a clue.");
+});
+
+puzzleExitButton.addEventListener("click", () => {
+  puzzleRequestId++;
+  activePuzzle = null;
+  updatePuzzleBanner();
+  grid.exitPuzzleMode();
+  setStatus("Returned to Free Play.");
+});
+
+document.querySelectorAll<HTMLButtonElement>(".grid-size-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (activePuzzle) {
+      puzzleRequestId++;
+      activePuzzle = null;
+      updatePuzzleBanner();
+      grid.exitPuzzleMode();
+    }
+  });
+});
+
+requireElement<HTMLButtonElement>("open-arena").addEventListener("click", () => {
+  labMenu.close();
 });
 
 aiGrowButton.addEventListener("click", async () => {
+  labMenu.close();
   cancelActiveNcaGrowth();
   const controller = new AbortController();
   activeNcaController = controller;
@@ -343,7 +562,11 @@ createMlArena({
   candidateBContainer: requireElement<HTMLElement>("ml-arena-board-b"),
   skipButton: requireElement<HTMLButtonElement>("ml-arena-skip"),
   counterElement: requireElement<HTMLElement>("ml-arena-counter"),
+  sizeBadgeElement: document.getElementById("ml-arena-size-badge"),
   statusElement: requireElement<HTMLElement>("ml-arena-status"),
+  secretSizesContainer: document.getElementById("ml-arena-secret-sizes"),
+  secretSizeButtons: Array.from(document.querySelectorAll<HTMLButtonElement>(".ml-secret-size-btn")),
+  secretToggleTrigger: document.getElementById("ml-arena-title"),
   getGridSize: () => grid.getCurrentSide(),
   onStatus: setStatus,
 });

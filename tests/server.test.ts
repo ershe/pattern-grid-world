@@ -1051,10 +1051,24 @@ describe("API integration (/api/leaderboard)", () => {
     expect(
       (
         await fetch(
-          `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=18`,
+          `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=130`,
         )
       ).status,
     ).toBe(400);
+    expect(
+      (
+        await fetch(
+          `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=24`,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await fetch(
+          `${baseUrl}/api/leaderboard?board=speed&pattern=${encodeURIComponent("4-Fold Pinwheel Symmetry")}&gridSize=128`,
+        )
+      ).status,
+    ).toBe(200);
   });
 
   it("removes player from all leaderboards on nickname clear while preserving states, and enforces speed sanity floor", async () => {
@@ -1195,7 +1209,7 @@ describe("API integration (/api/leaderboard)", () => {
     );
     expect(createMlFeedbackSql).toBeDefined();
     expect(createMlFeedbackSql).toContain("CHECK (stage IN (1, 2, 3))");
-    expect(createMlFeedbackSql).toContain("CHECK (grid_size BETWEEN 4 AND 16)");
+    expect(createMlFeedbackSql).toContain("CHECK (grid_size IN (4, 6, 8, 12, 16, 24, 64, 128))");
     expect(createMlFeedbackSql).toContain("CHECK (winner IN ('A', 'B'))");
     expect(executedSql.some((sql) => sql.includes("CREATE INDEX IF NOT EXISTS idx_ml_feedback_stage_created"))).toBe(true);
   });
@@ -1405,7 +1419,7 @@ describe("API integration (/api/ml/feedback)", () => {
     });
     expect(malformedJsonRes.status).toBe(400);
 
-    // Reject oversized JSON payloads (> 32kb) with 413.
+    // Reject oversized JSON payloads (> 256kb) with 413.
     const oversizedRes = await fetch(`${baseUrl}/api/ml/feedback`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1415,12 +1429,47 @@ describe("API integration (/api/ml/feedback)", () => {
         candidateA: validA,
         candidateB: [1, ...validA.slice(1)],
         winner: "A",
-        padding: "x".repeat(33 * 1024),
+        padding: "x".repeat(257 * 1024),
       }),
     });
     expect(oversizedRes.status).toBe(413);
 
     expect(db.mlFeedback).toHaveLength(0);
+  });
+
+  it("accepts 24x24, 64x64, and 128x128 grids on ML feedback and /api/states while rejecting > 128", async () => {
+    for (const gridSize of [24, 64, 128]) {
+      const candidateA = new Array<number>(gridSize * gridSize).fill(0);
+      const candidateB = [1, ...new Array<number>(gridSize * gridSize - 1).fill(0)];
+      const res = await fetch(`${baseUrl}/api/ml/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stage: 1,
+          gridSize,
+          candidateA,
+          candidateB,
+          winner: "A",
+        }),
+      });
+      expect(res.status).toBe(201);
+    }
+
+    const state128 = new Array<number>(128 * 128).fill(1).join(" ");
+    const state128Res = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: state128 }),
+    });
+    expect(state128Res.status).toBe(201);
+
+    const state130 = new Array<number>(130 * 130).fill(1).join(" ");
+    const state130Res = await fetch(`${baseUrl}/api/states`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: state130 }),
+    });
+    expect(state130Res.status).toBe(400);
   });
 
   it("rate limits ML feedback votes after 60 requests per 60 seconds per IP", async () => {

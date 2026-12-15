@@ -90,6 +90,24 @@ body {
   cursor: crosshair;
 }
 
+.triangle.puzzle-clue {
+  cursor: not-allowed;
+  background-color: rgba(148, 163, 184, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.22);
+}
+
+.triangle.puzzle-clue::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(226, 232, 240, 0.55);
+  pointer-events: none;
+}
+
 .achievement-dialog::backdrop {
   background: rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(6px);

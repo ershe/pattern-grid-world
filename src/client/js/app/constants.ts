@@ -1,10 +1,11 @@
-export const ALLOWED_GRID_SIDES: ReadonlySet<number> = new Set([4, 6, 8, 12, 16]);
+export const ALLOWED_GRID_SIDES: ReadonlySet<number> = new Set([4, 6, 8, 12, 16, 24, 64, 128]);
 export const MIN_GRID_SIDE = 4;
-export const MAX_GRID_SIDE = 16;
+export const MAX_GRID_SIDE = 128;
 export const DEFAULT_GRID_SIDE = 4;
 export const STORAGE_KEY_GRID_SIDE = "pattern-grid-world:grid-side";
 export const STORAGE_KEY_TOTAL_SCORE = "pattern-grid-world:total-score";
 export const STORAGE_KEY_MOBILE_NAV_MINIMIZED = "pattern-grid-world:mobile-nav-minimized";
+export const STORAGE_KEY_DAILY_PROGRESS = "pattern-grid-world:daily-progress";
 export const MAX_STATE = 4;
 export const PULSE_DURATION_MS = 3600;
 export const BLACKOUT_HOLD_MS = 0;

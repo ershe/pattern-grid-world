@@ -1,7 +1,8 @@
 import { createFloatTensor, loadSession, type OrtInferenceSession } from "./runtime.ts";
 
-const DEFAULT_MODEL_URL = "/models/stage1_nca.onnx";
-const CHANNELS = 16;
+export const DEFAULT_MODEL_URL = "/models/stage1_nca.onnx";
+export const NCA_CHANNELS = 16;
+const CHANNELS = NCA_CHANNELS;
 const DEFAULT_NOISE_SCALE = 0.35;
 
 export type SeedMode = "center" | "random";
@@ -120,7 +121,7 @@ function waitForDelay(delayMs: number, signal?: AbortSignal | null): Promise<boo
   });
 }
 
-async function runNcaStep(
+export async function runNcaStep(
   session: OrtInferenceSession,
   inputName: string,
   modelUrl: string,

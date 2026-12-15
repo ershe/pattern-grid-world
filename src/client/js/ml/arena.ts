@@ -18,7 +18,11 @@ export interface MlArenaOptions {
   candidateBContainer: HTMLElement;
   skipButton: HTMLButtonElement;
   counterElement: HTMLElement;
+  sizeBadgeElement?: HTMLElement | null;
   statusElement?: HTMLElement | null;
+  secretSizesContainer?: HTMLElement | null;
+  secretSizeButtons?: readonly HTMLButtonElement[];
+  secretToggleTrigger?: HTMLElement | null;
   getGridSize: () => number;
   onStatus?: (message: string, isError?: boolean) => void;
   submitFeedback?: (payload: MlFeedbackPayload) => Promise<unknown>;
@@ -171,7 +175,11 @@ export function createMlArena({
   candidateBContainer,
   skipButton,
   counterElement,
+  sizeBadgeElement = null,
   statusElement = null,
+  secretSizesContainer = null,
+  secretSizeButtons = [],
+  secretToggleTrigger = null,
   getGridSize,
   onStatus,
   submitFeedback = submitMlFeedbackRequest,
@@ -196,12 +204,59 @@ export function createMlArena({
     generatePair ?? createDefaultPairGenerator((msg) => setArenaStatus(msg, false));
   const listenerAbort = new AbortController();
 
+  let overrideGridSize: number | null = null;
   let currentGridSize = getGridSize();
   let currentA: number[] = [];
   let currentB: number[] = [];
   let ratedCount = 0;
   let pairGenerationId = 0;
   let isLoading = false;
+
+  function resolveActiveGridSize(): number {
+    return overrideGridSize ?? getGridSize();
+  }
+
+  function updateDialogScale(gridSize: number): void {
+    if (sizeBadgeElement) {
+      sizeBadgeElement.textContent = `${gridSize}×${gridSize}`;
+    }
+    dialog.classList.remove("max-w-2xl", "max-w-4xl", "max-w-6xl");
+    if (gridSize >= 64) {
+      dialog.classList.add("max-w-6xl");
+    } else if (gridSize >= 24) {
+      dialog.classList.add("max-w-4xl");
+    } else {
+      dialog.classList.add("max-w-2xl");
+    }
+  }
+
+  function updateSecretSizeButtons(): void {
+    for (const button of secretSizeButtons) {
+      const rawSize = button.dataset.mlGridSize ?? "";
+      const buttonSize = rawSize === "" ? null : Number(rawSize);
+      const isSelected = buttonSize === overrideGridSize;
+      button.setAttribute("aria-pressed", String(isSelected));
+      button.classList.toggle("bg-white/[0.14]", isSelected);
+      button.classList.toggle("text-white", isSelected);
+      button.classList.toggle("text-white/65", !isSelected);
+    }
+  }
+
+  function toggleSecretSizes(): void {
+    if (!secretSizesContainer) return;
+    const isHidden = secretSizesContainer.classList.contains("hidden");
+    secretSizesContainer.classList.toggle("hidden", !isHidden);
+    secretSizesContainer.classList.toggle("flex", isHidden);
+  }
+
+  function setSecretGridSize(nextSize: number | null): void {
+    if (nextSize === overrideGridSize) return;
+    overrideGridSize = nextSize;
+    updateSecretSizeButtons();
+    if (dialog.open || dialog.hasAttribute("open")) {
+      void nextPair();
+    }
+  }
 
   function setLoading(loading: boolean): void {
     isLoading = loading;
@@ -216,6 +271,7 @@ export function createMlArena({
   }
 
   function renderCurrentPair(): void {
+    updateDialogScale(currentGridSize);
     candidateAContainer.replaceChildren(renderMonochromeGridSvg(currentA, currentGridSize));
     candidateBContainer.replaceChildren(renderMonochromeGridSvg(currentB, currentGridSize));
   }
@@ -225,7 +281,7 @@ export function createMlArena({
     setLoading(true);
 
     try {
-      const size = getGridSize();
+      const size = resolveActiveGridSize();
       const [a, b] = await pairGenerator(size);
       if (requestId !== pairGenerationId) return;
 
@@ -271,6 +327,7 @@ export function createMlArena({
   async function open(): Promise<void> {
     setArenaStatus("");
     updateCounter();
+    updateDialogScale(resolveActiveGridSize());
     if (typeof dialog.showModal === "function") {
       if (!dialog.open) dialog.showModal();
     } else {
@@ -310,7 +367,13 @@ export function createMlArena({
   }, { signal });
 
   dialog.addEventListener("keydown", (event) => {
-    if (event.repeat || isLoading) return;
+    if (event.repeat) return;
+    if (event.shiftKey && event.key.toLowerCase() === "m") {
+      event.preventDefault();
+      toggleSecretSizes();
+      return;
+    }
+    if (isLoading) return;
     if (event.key === "ArrowLeft") {
       event.preventDefault();
       vote("A");
@@ -319,6 +382,17 @@ export function createMlArena({
       vote("B");
     }
   }, { signal });
+
+  secretToggleTrigger?.addEventListener("dblclick", toggleSecretSizes, { signal });
+
+  for (const button of secretSizeButtons) {
+    button.addEventListener("click", () => {
+      const rawSize = button.dataset.mlGridSize ?? "";
+      const nextSize = rawSize === "" ? null : Number(rawSize);
+      if (nextSize !== null && (!Number.isInteger(nextSize) || nextSize < 4)) return;
+      setSecretGridSize(nextSize);
+    }, { signal });
+  }
 
   return {
     open,
