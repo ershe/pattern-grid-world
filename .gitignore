@@ -33,6 +33,7 @@ __pycache__/
 *.py[cod]
 .venv/
 ml/checkpoints/
+*.pt
 
 # OS & editor files
 .DS_Store

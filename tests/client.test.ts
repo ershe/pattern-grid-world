@@ -71,6 +71,7 @@ describe("createStatsController (jsdom)", () => {
 
 describe("createGridController (jsdom)", () => {
   beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     window.localStorage.clear();
     document.body.innerHTML = `
       <div id="live-stats" class="hidden">
@@ -86,6 +87,7 @@ describe("createGridController (jsdom)", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
