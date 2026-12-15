@@ -43,7 +43,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
   </head>
-  <body class="app-shell flex flex-col overflow-hidden bg-[#030408] text-white/85 text-base antialiased selection:bg-sky-500/25">
+  <body class="app-shell flex flex-col overflow-hidden overflow-x-hidden bg-[#030408] text-white/85 text-base antialiased selection:bg-sky-500/25">
     <!-- Ambient background glow -->
     <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
       <div class="absolute -top-32 left-1/2 -translate-x-1/2 h-72 w-[42rem] rounded-full bg-sky-500/[0.04] blur-3xl"></div>
@@ -66,7 +66,7 @@
                 <polygon points="15,15 15,5 5,15" class="opacity-45" />
               </svg>
             </button>
-            <h1 class="text-base sm:text-2xl font-bold tracking-tight text-white/90 truncate">Pattern Grid World</h1>
+            <h1 class="text-sm sm:text-2xl font-bold tracking-tight text-white/90 truncate">Pattern Grid World</h1>
           </div>
 
           <div class="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 max-w-full">
@@ -100,7 +100,7 @@
 
               <div
                 id="lab-menu"
-                class="hidden flex-col gap-1 absolute right-0 top-full mt-1.5 z-30 min-w-[13rem] rounded-xl bg-[#080c16]/95 border border-white/[0.1] p-1.5 shadow-2xl backdrop-blur-md">
+                class="hidden flex-col gap-1 absolute right-0 top-full mt-1.5 z-30 min-w-[12.5rem] max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-xl bg-[#080c16]/95 border border-white/[0.1] p-1.5 shadow-2xl backdrop-blur-md">
                 <button
                   id="open-daily-puzzle"
                   type="button"
@@ -241,7 +241,7 @@
 
               <div
                 id="actions-menu"
-                class="hidden flex-col gap-1 absolute left-0 top-full mt-1.5 z-30 min-w-[9.5rem] rounded-xl bg-[#080c16]/95 border border-white/[0.1] p-1.5 shadow-2xl backdrop-blur-md">
+                class="hidden flex-col gap-1 absolute left-0 top-full mt-1.5 z-30 min-w-[9.5rem] max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-xl bg-[#080c16]/95 border border-white/[0.1] p-1.5 shadow-2xl backdrop-blur-md">
                 <button
                   id="save-pattern"
                   type="button"
@@ -285,12 +285,12 @@
               role="group"
               aria-label="Grid size"
               class="flex items-center gap-1 p-1 rounded-lg bg-white/[0.025] border border-white/[0.06] overflow-x-auto max-w-full">
-              <button type="button" data-grid-side="4" aria-pressed="true" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0 bg-white/[0.12] shadow-sm">4×4</button>
-              <button type="button" data-grid-side="6" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">6×6</button>
-              <button type="button" data-grid-side="8" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">8×8</button>
-              <button type="button" data-grid-side="12" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">12×12</button>
-              <button type="button" data-grid-side="16" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">16×16</button>
-              <button type="button" data-grid-side="24" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">24×24</button>
+              <button type="button" data-grid-side="4" aria-pressed="true" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0 bg-white/[0.12] shadow-sm">4×4</button>
+              <button type="button" data-grid-side="6" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">6×6</button>
+              <button type="button" data-grid-side="8" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">8×8</button>
+              <button type="button" data-grid-side="12" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">12×12</button>
+              <button type="button" data-grid-side="16" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">16×16</button>
+              <button type="button" data-grid-side="24" aria-pressed="false" class="grid-size-btn min-h-[28px] sm:min-h-[30px] px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-xs sm:text-sm font-medium text-white/65 hover:text-white rounded-md focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40 transition-colors shrink-0">24×24</button>
             </div>
 
             <div
@@ -307,11 +307,11 @@
       </div>
     </header>
 
-    <main class="relative z-0 flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 p-3 sm:p-6">
+    <main class="relative z-0 flex-1 min-h-0 flex flex-col items-center justify-center gap-2 p-2.5 sm:p-6">
       <section
         id="puzzle-banner"
         aria-label="Active puzzle controls"
-        class="hidden w-full max-w-2xl flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.09] text-xs sm:text-sm">
+        class="hidden w-full max-w-2xl flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-white/[0.04] border border-white/[0.09] text-xs sm:text-sm">
         <div class="flex flex-wrap items-center gap-2">
           <span id="puzzle-mode-label" class="font-semibold text-white">Daily Challenge</span>
           <span id="puzzle-streak-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/25 text-[11px] font-medium text-amber-200 tabular-nums">0d streak</span>
@@ -558,10 +558,10 @@
     <dialog
       id="ml-arena-dialog"
       aria-labelledby="ml-arena-title"
-      class="m-auto rounded-2xl bg-[#05070d]/95 text-white/95 border border-white/[0.08] p-0 shadow-2xl max-w-2xl w-[94vw] backdrop:bg-black/70 backdrop:backdrop-blur-sm">
-      <div class="p-4 sm:p-6 flex flex-col gap-4">
+      class="m-auto rounded-2xl bg-[#05070d]/95 text-white/95 border border-white/[0.08] p-0 shadow-2xl max-w-2xl w-[94vw] max-h-[92dvh] overflow-y-auto backdrop:bg-black/70 backdrop:backdrop-blur-sm">
+      <div class="p-3 sm:p-6 flex flex-col gap-3 sm:gap-4">
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
             <h2 id="ml-arena-title" class="text-base sm:text-lg font-semibold tracking-tight text-white">
               Form Arena
             </h2>
@@ -602,23 +602,23 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3 sm:gap-5">
+        <div class="grid grid-cols-2 gap-2 sm:gap-5">
           <button
             id="ml-arena-vote-a"
             type="button"
             aria-label="Vote for Candidate A"
-            class="group flex flex-col gap-2 p-2.5 sm:p-3 rounded-xl bg-black/70 border border-white/[0.1] hover:border-white/40 active:scale-[0.99] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/50 transition">
+            class="group flex flex-col gap-1.5 sm:gap-2 p-1.5 sm:p-3 rounded-xl bg-black/70 border border-white/[0.1] hover:border-white/40 active:scale-[0.99] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/50 transition">
             <div id="ml-arena-board-a" class="w-full aspect-square overflow-hidden border border-white/[0.08]"></div>
-            <span class="text-xs font-medium text-white/70 group-hover:text-white">Candidate A (←)</span>
+            <span class="text-[11px] sm:text-xs font-medium text-white/70 group-hover:text-white">Candidate A (←)</span>
           </button>
 
           <button
             id="ml-arena-vote-b"
             type="button"
             aria-label="Vote for Candidate B"
-            class="group flex flex-col gap-2 p-2.5 sm:p-3 rounded-xl bg-black/70 border border-white/[0.1] hover:border-white/40 active:scale-[0.99] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/50 transition">
+            class="group flex flex-col gap-1.5 sm:gap-2 p-1.5 sm:p-3 rounded-xl bg-black/70 border border-white/[0.1] hover:border-white/40 active:scale-[0.99] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/50 transition">
             <div id="ml-arena-board-b" class="w-full aspect-square overflow-hidden border border-white/[0.08]"></div>
-            <span class="text-xs font-medium text-white/70 group-hover:text-white">Candidate B (→)</span>
+            <span class="text-[11px] sm:text-xs font-medium text-white/70 group-hover:text-white">Candidate B (→)</span>
           </button>
         </div>
 
