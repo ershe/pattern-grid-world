@@ -6,6 +6,7 @@ Evolutionary Neural Cellular Automata (NCA) pipeline for generating $D_4$-symmet
 
 - [`symmetry_oracle.py`](symmetry_oracle.py) — Evaluates `(N, N)` grids (`0..3`) for $D_4$ symmetry invariance (`sym_class` `0..5`), orientation Shannon `entropy`, `2x2` periodic tiling penalty, and `2x2` spin-ice `vertex_balance`.
 - [`stage1_nca.py`](stage1_nca.py) — Defines `PatternNCA` (16-channel residual conv NCA) and trains a `6 × 5` MAP-Elites archive, saving the best checkpoint to `ml/checkpoints/stage1_nca_best.pt`.
+- [`stage1_self_evolve.py`](stage1_self_evolve.py) — Resumable multiscale MAP-Elites loop with adaptive stagnation restarts and novelty tie-breaking, saving `stage1_archive.pt` and `stage1_nca_best.pt`.
 - [`train_reward.py`](train_reward.py) — Trains `PatternRewardNet` on pairwise votes from `ml_feedback` using Bradley-Terry loss with $D_4$ augmentation and a holdout validation split.
 - [`export_onnx.py`](export_onnx.py) — Wraps `PatternNCA.step` in `SingleStepWrapper` and exports `src/client/public/models/stage1_nca.onnx` with dynamic `height` and `width` axes, verified via `onnxruntime`.
 - [`requirements.txt`](requirements.txt) — Python dependencies for training and ONNX export.
