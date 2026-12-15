@@ -1,6 +1,7 @@
 import argparse
 import os
 import torch
+import onnx
 import onnxruntime as ort
 import numpy as np
 from stage1_nca import PatternNCA
@@ -37,8 +38,17 @@ def export(weights_path: str, out_path: str):
         opset_version=17,
     )
 
-    # Verify with onnxruntime on a different grid size (12x12)
-    sess = ort.InferenceSession(out_path)
+    # Ensure weights are embedded inline (no sidecar .onnx.data file)
+    model = onnx.load(out_path, load_external_data=True)
+    onnx.save_model(model, out_path, save_as_external_data=False)
+    data_path = out_path + ".data"
+    if os.path.exists(data_path):
+        os.remove(data_path)
+
+    # Verify from raw bytes on a 12x12 grid so we know it works in onnxruntime-web without external files
+    with open(out_path, "rb") as f:
+        sess = ort.InferenceSession(f.read())
+
     test_in = np.zeros((1, 16, 12, 12), dtype=np.float32)
     out = sess.run(None, {"state": test_in})[0]
     size_kb = os.path.getsize(out_path) / 1024
