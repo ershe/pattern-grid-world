@@ -768,6 +768,34 @@ describe("createMlArena (jsdom)", () => {
     const diffCount = candA.reduce((acc, cell, i) => acc + (cell !== candB[i] ? 1 : 0), 0);
     expect(diffCount).toBeGreaterThan(1);
 
+    // Collapsed ONNX model: returns identical grid for all seeds -> both A and B fall back symmetrically
+    const collapsedGrid = new Array(64).fill(0);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const collapsedGen = createDefaultPairGenerator(undefined, {
+      runNca: async () => [...collapsedGrid],
+    });
+    const [colA, colB] = await collapsedGen(8);
+    expect(colA).toHaveLength(64);
+    expect(colB).toHaveLength(64);
+    expect(colA).not.toEqual(collapsedGrid);
+    expect(colB).not.toEqual(collapsedGrid);
+    expect(colA).not.toEqual(colB);
+    await collapsedGen(8);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
+
+    // Healthy ONNX model: distinct outputs per seed pass through without fallback
+    let healthyIdx = 0;
+    const healthyGen = createDefaultPairGenerator(undefined, {
+      runNca: async (size) => {
+        const val = (healthyIdx++) % 4;
+        return new Array(size * size).fill(val);
+      },
+    });
+    const [okA, okB] = await healthyGen(6);
+    expect(okA).toEqual(new Array(36).fill(0));
+    expect(okB).toEqual(new Array(36).fill(1));
+
     const fetchSpy = vi
       .fn()
       .mockResolvedValueOnce(

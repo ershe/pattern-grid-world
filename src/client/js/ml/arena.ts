@@ -63,16 +63,22 @@ function fallbackCandidate(gridSize: number, seed: number): number[] {
   );
 }
 
+export interface PairGeneratorOptions {
+  runNca?: (gridSize: number, variant: number) => Promise<number[]>;
+}
+
 /**
  * Creates a Stage 1 candidate generator that uses stage1_nca.onnx via growPattern when available,
- * falling back to seeded symmetric grids if ONNX runtime/weights are unavailable.
+ * falling back to seeded symmetric grids if ONNX runtime/weights are unavailable or collapsed.
  */
 export function createDefaultPairGenerator(
-  onFallback?: (reason: string) => void
+  onFallback?: (reason: string) => void,
+  options?: PairGeneratorOptions,
 ): CandidatePairGenerator {
   let seedCounter = Math.floor(Math.random() * 0xffffffff) >>> 0;
   let ncaModulePromise: Promise<typeof import("./generator-nca.ts")> | null = null;
   let useFallback = false;
+  let warnedCollapse = false;
 
   async function runModel(gridSize: number, variant: number): Promise<number[]> {
     if (useFallback) {
@@ -80,6 +86,9 @@ export function createDefaultPairGenerator(
     }
 
     try {
+      if (options?.runNca) {
+        return await options.runNca(gridSize, variant);
+      }
       if (!ncaModulePromise) {
         ncaModulePromise = import("./generator-nca.ts");
       }
@@ -103,7 +112,7 @@ export function createDefaultPairGenerator(
     const seedA = ++seedCounter;
     let seedB = ++seedCounter;
 
-    const candidateA = await runModel(gridSize, seedA);
+    let candidateA = await runModel(gridSize, seedA);
     let candidateB = await runModel(gridSize, seedB);
 
     let attempts = 0;
@@ -114,6 +123,14 @@ export function createDefaultPairGenerator(
     }
 
     if (arraysEqual(candidateA, candidateB)) {
+      if (!warnedCollapse) {
+        warnedCollapse = true;
+        console.warn(
+          "[ml/arena] ONNX model collapsed across seeds; falling back to procedural symmetry for both candidates.",
+        );
+      }
+      const fallbackSeedA = ++seedCounter;
+      candidateA = fallbackCandidate(gridSize, fallbackSeedA * 2654435761 + gridSize * 97);
       let fallbackAttempts = 0;
       do {
         seedB = ++seedCounter;

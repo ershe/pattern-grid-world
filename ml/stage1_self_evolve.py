@@ -10,7 +10,9 @@ ARCHIVE_FILENAME = "stage1_archive.pt"
 BEST_WEIGHTS_FILENAME = "stage1_nca_best.pt"
 TOTAL_NICHES = 30
 NUM_STYLE_SAMPLES = 3
-STYLE_DIVERSITY_WEIGHT = 0.25
+STYLE_DIVERSITY_WEIGHT = 0.45
+MIN_STYLE_DIVERSITY = 0.15
+STYLE_COLLAPSE_PENALTY = 0.35
 INITIAL_SEED_SIGMA = 0.05
 FINE_MUTATION_SIGMA = 0.015
 COARSE_MUTATION_SIGMA = 0.055
@@ -48,7 +50,7 @@ def evaluate_multiscale(
     device: str,
     rng: np.random.Generator,
     reward_model: PatternRewardNet | None = None,
-) -> tuple[float, float, int, float, np.ndarray]:
+) -> tuple[float, float, int, float, float, np.ndarray]:
     """
     Evaluates the NCA across multiple grid sizes and 3 random latent style vectors z,
     blending mathematical fitness with optional RLHF preference and a style-diversity bonus.
@@ -96,7 +98,8 @@ def evaluate_multiscale(
         else:
             blended_fitness = mean_math_fitness
 
-    total_fitness = blended_fitness + STYLE_DIVERSITY_WEIGHT * style_diversity
+    collapse_penalty = STYLE_COLLAPSE_PENALTY if style_diversity < MIN_STYLE_DIVERSITY else 0.0
+    total_fitness = blended_fitness + (STYLE_DIVERSITY_WEIGHT * style_diversity) - collapse_penalty
     novelty = compute_novelty(best_primary_grid, archive)
 
     return (
@@ -104,6 +107,7 @@ def evaluate_multiscale(
         novelty,
         best_primary_metrics["sym_class"],
         best_primary_metrics["vertex_balance"],
+        style_diversity,
         best_primary_grid,
     )
 
@@ -114,7 +118,7 @@ def save_checkpoint(
     total_gens: int,
     stagnant_gens: int,
     best_seen: float,
-) -> tuple[tuple[int, int], float]:
+) -> tuple[tuple[int, int], float, float]:
     if not archive:
         raise ValueError("Cannot save checkpoint with an empty archive.")
 
@@ -133,7 +137,7 @@ def save_checkpoint(
     best_key = max(archive, key=lambda k: archive[k]["fitness"])
     best_path = os.path.join(save_dir, BEST_WEIGHTS_FILENAME)
     torch.save(archive[best_key]["weights"], best_path)
-    return best_key, archive[best_key]["fitness"]
+    return best_key, archive[best_key]["fitness"], archive[best_key].get("style_diversity", 0.0)
 
 
 def run_self_evolution(
@@ -198,7 +202,7 @@ def run_self_evolution(
             base_sigma = FINE_MUTATION_SIGMA if rng.random() < 0.5 else COARSE_MUTATION_SIGMA
             candidate = mutate_in_place(parent, sigma=base_sigma * stagnation_boost)
 
-        base_fitness, novelty, sym_class, vertex_balance, grid = evaluate_multiscale(
+        base_fitness, novelty, sym_class, vertex_balance, style_diversity, grid = evaluate_multiscale(
             candidate, grid_sizes, steps, archive, device, rng, reward_model=reward_model
         )
         texture_bin = min(4, int(vertex_balance * 5))
@@ -217,6 +221,7 @@ def run_self_evolution(
             archive[cell_key] = {
                 "fitness": base_fitness,
                 "novelty": novelty,
+                "style_diversity": style_diversity,
                 "weights": cpu_weights,
                 "grid": grid,
             }
@@ -229,10 +234,10 @@ def run_self_evolution(
             stagnant_gens += 1
 
         if i % checkpoint_every == 0 or i == generations:
-            best_key, best_fit = save_checkpoint(save_dir, archive, gen, stagnant_gens, best_seen)
+            best_key, best_fit, best_zdiv = save_checkpoint(save_dir, archive, gen, stagnant_gens, best_seen)
             print(
                 f"Gen {gen:6d} | Niches: {len(archive):2d}/{TOTAL_NICHES} | "
-                f"Best: {best_fit:.3f} {best_key} | Stagnant: {stagnant_gens}"
+                f"Best: {best_fit:.3f} {best_key} | zDiv: {best_zdiv:.3f} | Stagnant: {stagnant_gens}"
             )
 
 
