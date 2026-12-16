@@ -29,6 +29,7 @@ export interface PointsLeaderboardRow {
   nickname: string;
   total_score: number;
   pattern_count: number;
+  top_pattern_state: string | null;
 }
 
 export interface SpeedLeaderboardRow {
@@ -139,26 +140,48 @@ const SELECT_MISSING_DIODE_VECTORS_SQL =
 const UPDATE_DIODE_VECTORS_SQL =
   "UPDATE statetb SET diode_vectors = $2::jsonb WHERE id = $1";
 const SELECT_POINTS_LEADERBOARD_SQL = `
+  WITH top_patterns AS (
+    SELECT DISTINCT ON (s.user_id)
+      s.user_id,
+      s.state AS top_pattern_state
+    FROM statetb s
+    INNER JOIN users u ON u.user_id = s.user_id
+    WHERE u.nickname IS NOT NULL
+    ORDER BY s.user_id, s.points DESC NULLS LAST, s.id DESC
+  )
   SELECT
     u.nickname,
     COALESCE(SUM(s.points), 0)::int AS total_score,
-    COUNT(s.id)::int AS pattern_count
+    COUNT(s.id)::int AS pattern_count,
+    tp.top_pattern_state
   FROM statetb s
   INNER JOIN users u ON u.user_id = s.user_id
+  LEFT JOIN top_patterns tp ON tp.user_id = s.user_id
   WHERE u.nickname IS NOT NULL
-  GROUP BY u.user_id, u.nickname
+  GROUP BY u.user_id, u.nickname, tp.top_pattern_state
   ORDER BY total_score DESC, pattern_count DESC, u.nickname ASC
   LIMIT $1
 `;
 const SELECT_MOST_COMPLETED_LEADERBOARD_SQL = `
+  WITH top_patterns AS (
+    SELECT DISTINCT ON (s.user_id)
+      s.user_id,
+      s.state AS top_pattern_state
+    FROM statetb s
+    INNER JOIN users u ON u.user_id = s.user_id
+    WHERE u.nickname IS NOT NULL
+    ORDER BY s.user_id, s.points DESC NULLS LAST, s.id DESC
+  )
   SELECT
     u.nickname,
     COALESCE(SUM(s.points), 0)::int AS total_score,
-    COUNT(s.id)::int AS pattern_count
+    COUNT(s.id)::int AS pattern_count,
+    tp.top_pattern_state
   FROM statetb s
   INNER JOIN users u ON u.user_id = s.user_id
+  LEFT JOIN top_patterns tp ON tp.user_id = s.user_id
   WHERE u.nickname IS NOT NULL
-  GROUP BY u.user_id, u.nickname
+  GROUP BY u.user_id, u.nickname, tp.top_pattern_state
   ORDER BY pattern_count DESC, total_score DESC, u.nickname ASC
   LIMIT $1
 `;

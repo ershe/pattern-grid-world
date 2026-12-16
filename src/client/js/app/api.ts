@@ -24,6 +24,7 @@ export interface PointsLeaderboardEntry {
   nickname: string;
   total_score: number;
   pattern_count: number;
+  top_pattern_state: string | null;
 }
 
 export interface SpeedLeaderboardEntry {

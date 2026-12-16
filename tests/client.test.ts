@@ -11,7 +11,9 @@ import {
   rgbaToCss,
 } from "../src/client/js/app/color-tween.ts";
 import { createGridController } from "../src/client/js/app/grid.ts";
+import { createLeaderboardController } from "../src/client/js/app/leaderboard.ts";
 import { createMobileNavController } from "../src/client/js/app/mobile-nav.ts";
+import { createPatternThumbnailSvg } from "../src/client/js/app/pattern-thumbnail.ts";
 import { createStatsController } from "../src/client/js/app/stats.ts";
 import { createStatusToast } from "../src/client/js/app/status-toast.ts";
 import { getDailyProgress, recordDailyCompletion } from "../src/client/js/app/storage.ts";
@@ -1013,5 +1015,94 @@ describe("daily-puzzle & puzzle mode (jsdom)", () => {
     expect(day2.currentStreak).toBe(2);
     expect(day2.longestStreak).toBe(2);
     expect(getDailyProgress().completed["2026-12-15"].durationMs).toBe(4200);
+  });
+});
+
+describe("createLeaderboardController & createPatternThumbnailSvg (jsdom)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("renders SVG thumbnails for each player's top scoring pattern and placeholder when absent", async () => {
+    document.body.innerHTML = `
+      <button id="open-leaderboard" type="button">Open</button>
+      <dialog id="leaderboard-dialog">
+        <button id="close-leaderboard" type="button">Close</button>
+        <table>
+          <thead id="leaderboard-table-head"></thead>
+          <tbody id="leaderboard-table-body"></tbody>
+        </table>
+        <p id="leaderboard-status"></p>
+      </dialog>
+    `;
+
+    const dialog = document.getElementById("leaderboard-dialog") as HTMLDialogElement;
+    dialog.showModal = vi.fn(() => {
+      dialog.setAttribute("open", "");
+    });
+    dialog.close = vi.fn(() => {
+      dialog.removeAttribute("open");
+    });
+
+    const sampleState = "1 2 3 4 1 2 3 4 1 2 3 4 1 2 3 4";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            board: "points",
+            leaderboard: [
+              {
+                nickname: "Alice",
+                total_score: 400,
+                pattern_count: 1,
+                top_pattern_state: sampleState,
+              },
+              {
+                nickname: "Bob",
+                total_score: 0,
+                pattern_count: 0,
+                top_pattern_state: null,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    const controller = createLeaderboardController({
+      dialog,
+      openButton: document.getElementById("open-leaderboard") as HTMLButtonElement,
+      closeButton: document.getElementById("close-leaderboard") as HTMLButtonElement,
+      tableHead: document.getElementById("leaderboard-table-head") as HTMLTableSectionElement,
+      tableBody: document.getElementById("leaderboard-table-body") as HTMLTableSectionElement,
+      statusElement: document.getElementById("leaderboard-status") as HTMLElement,
+      getCurrentNickname: () => "Alice",
+    });
+
+    await controller.open();
+
+    const headers = Array.from(document.querySelectorAll("#leaderboard-table-head th")).map(
+      (th) => th.textContent,
+    );
+    expect(headers).toEqual(["#", "Top", "Player", "Score"]);
+
+    const rows = Array.from(document.querySelectorAll("#leaderboard-table-body tr"));
+    expect(rows).toHaveLength(2);
+
+    const aliceThumb = rows[0].querySelector("svg");
+    expect(aliceThumb).not.toBeNull();
+    expect(aliceThumb?.getAttribute("viewBox")).toBe("0 0 4 4");
+    expect(aliceThumb?.querySelectorAll("polygon")).toHaveLength(16);
+
+    const bobThumb = rows[1].querySelector("svg");
+    expect(bobThumb).toBeNull();
+    expect(rows[1].children[1].textContent).toBe("—");
+
+    const standaloneThumb = createPatternThumbnailSvg(sampleState);
+    expect(standaloneThumb.classList.contains("h-12")).toBe(true);
+    expect(standaloneThumb.querySelectorAll("polygon")).toHaveLength(16);
   });
 });

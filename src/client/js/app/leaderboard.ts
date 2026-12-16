@@ -2,6 +2,7 @@ import {
   fetchLeaderboard,
   type PointsLeaderboardEntry,
 } from "./api.ts";
+import { createPatternThumbnailSvg } from "./pattern-thumbnail.ts";
 
 const EMPTY_MESSAGE = "No ranked players yet — set a nickname to appear on the board.";
 
@@ -58,8 +59,9 @@ export function createLeaderboardController({
     row.className = "border-b border-white/[0.08]";
     row.append(
       createHeaderCell("#", "w-10"),
+      createHeaderCell("Top", "w-14 sm:w-16"),
       createHeaderCell("Player", "w-auto"),
-      createHeaderCell("Score", "w-28", true),
+      createHeaderCell("Score", "w-24 sm:w-28", true),
     );
     tableHead.replaceChildren(row);
   }
@@ -94,11 +96,31 @@ export function createLeaderboardController({
 
       const rankCell = createBodyCell(
         String(index + 1),
-        "py-2.5 px-2.5 text-xs font-semibold tabular-nums text-white/55",
+        "py-2 px-2.5 text-xs font-semibold tabular-nums text-white/55",
       );
 
+      const thumbnailCell = document.createElement("td");
+      thumbnailCell.className = "py-2 px-2.5";
+      if (entry.top_pattern_state) {
+        const thumb = createPatternThumbnailSvg(entry.top_pattern_state, [
+          "h-9",
+          "w-9",
+          "sm:h-10",
+          "sm:w-10",
+        ]);
+        thumbnailCell.title = "Top scoring pattern";
+        thumbnailCell.appendChild(thumb);
+      } else {
+        const placeholder = document.createElement("div");
+        placeholder.className =
+          "h-9 w-9 sm:h-10 sm:w-10 rounded-md bg-black/40 border border-white/[0.06] flex items-center justify-center text-white/25 text-xs";
+        placeholder.setAttribute("aria-hidden", "true");
+        placeholder.textContent = "—";
+        thumbnailCell.appendChild(placeholder);
+      }
+
       const playerCell = document.createElement("td");
-      playerCell.className = "py-2.5 px-2.5 text-sm font-medium max-w-[14rem] truncate";
+      playerCell.className = "py-2 px-2.5 text-sm font-medium max-w-[14rem] truncate";
       playerCell.textContent = entry.nickname;
       if (isCurrentUser) {
         const youBadge = document.createElement("span");
@@ -110,9 +132,9 @@ export function createLeaderboardController({
 
       const scoreCell = createBodyCell(
         entry.total_score.toLocaleString(),
-        "py-2.5 px-2.5 text-sm text-right font-semibold tabular-nums text-amber-300",
+        "py-2 px-2.5 text-sm text-right font-semibold tabular-nums text-amber-300",
       );
-      tr.append(rankCell, playerCell, scoreCell);
+      tr.append(rankCell, thumbnailCell, playerCell, scoreCell);
 
       fragment.appendChild(tr);
     });

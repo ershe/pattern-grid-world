@@ -213,17 +213,39 @@ function createInMemoryNeonDb(): DbClient & {
       if (trimmed.includes("ORDER BY total_score DESC") || trimmed.includes("ORDER BY pattern_count DESC")) {
         const [limit] = params as [number];
         const byPoints = trimmed.includes("ORDER BY total_score DESC");
-        const agg = new Map<string, { nickname: string; total_score: number; pattern_count: number }>();
+        const agg = new Map<
+          string,
+          {
+            nickname: string;
+            total_score: number;
+            pattern_count: number;
+            top_pattern_state: string | null;
+            top_points: number;
+            top_id: number;
+          }
+        >();
         for (const row of rows) {
           const user = users.get(row.user_id);
           if (!user?.nickname) continue;
+          const rowPoints = row.points ?? -1;
           const current = agg.get(row.user_id) ?? {
             nickname: user.nickname,
             total_score: 0,
             pattern_count: 0,
+            top_pattern_state: null,
+            top_points: -2,
+            top_id: -1,
           };
           current.total_score += row.points ?? 0;
           current.pattern_count += 1;
+          if (
+            rowPoints > current.top_points ||
+            (rowPoints === current.top_points && row.id > current.top_id)
+          ) {
+            current.top_pattern_state = row.state;
+            current.top_points = rowPoints;
+            current.top_id = row.id;
+          }
           agg.set(row.user_id, current);
         }
         return Array.from(agg.values())
@@ -237,7 +259,13 @@ function createInMemoryNeonDb(): DbClient & {
             }
             return a.nickname.localeCompare(b.nickname);
           })
-          .slice(0, limit);
+          .slice(0, limit)
+          .map(({ nickname, total_score, pattern_count, top_pattern_state }) => ({
+            nickname,
+            total_score,
+            pattern_count,
+            top_pattern_state,
+          }));
       }
       if (trimmed.startsWith("WITH ranked AS")) {
         const [pattern, gridSize, limit] = params as [string, number, number];
@@ -945,8 +973,18 @@ describe("API integration (/api/leaderboard)", () => {
     expect(JSON.parse(pointsText)).toEqual({
       board: "points",
       leaderboard: [
-        { nickname: "Alice", total_score: 400, pattern_count: 1 },
-        { nickname: "Bob", total_score: 350, pattern_count: 2 },
+        {
+          nickname: "Alice",
+          total_score: 400,
+          pattern_count: 1,
+          top_pattern_state: MANDALA_STATE,
+        },
+        {
+          nickname: "Bob",
+          total_score: 350,
+          pattern_count: 2,
+          top_pattern_state: PINWHEEL_STATE,
+        },
       ],
     });
 
@@ -955,8 +993,18 @@ describe("API integration (/api/leaderboard)", () => {
     expect(await totalRes.json()).toEqual({
       board: "total",
       leaderboard: [
-        { nickname: "Bob", total_score: 350, pattern_count: 2 },
-        { nickname: "Alice", total_score: 400, pattern_count: 1 },
+        {
+          nickname: "Bob",
+          total_score: 350,
+          pattern_count: 2,
+          top_pattern_state: PINWHEEL_STATE,
+        },
+        {
+          nickname: "Alice",
+          total_score: 400,
+          pattern_count: 1,
+          top_pattern_state: MANDALA_STATE,
+        },
       ],
     });
   });
