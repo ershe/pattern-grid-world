@@ -1,5 +1,6 @@
 import argparse
 import copy
+import json
 import os
 import numpy as np
 import torch
@@ -9,26 +10,37 @@ from collections import defaultdict
 from torch.utils.data import DataLoader, Dataset, Sampler
 from symmetry_oracle import MAP_C4, MAP_RV
 
+MIN_PAIR_CELL_DIFF = 2
+TRIVIAL_UNIFORM_PROB = 0.3
+
 
 class PatternRewardNet(nn.Module):
-    """Maps any (B, 4, N, N) one-hot HST grid to a single scalar beauty score."""
+    """Grid-size-invariant CNN with Spatial Pyramid Pooling (1x1, 2x2, 4x4) for macro-structure."""
 
     def __init__(self):
         super().__init__()
-        self.net = nn.Sequential(
+        self.conv = nn.Sequential(
             nn.Conv2d(4, 32, kernel_size=3, padding=1),
             nn.GELU(),
             nn.Conv2d(32, 64, kernel_size=3, padding=1),
             nn.GELU(),
             nn.Conv2d(64, 64, kernel_size=3, padding=1),
             nn.GELU(),
-            nn.AdaptiveAvgPool2d(1),  # Works on any grid size 4x4 .. 128x128
-            nn.Flatten(),
+        )
+        # 64 * (1*1 + 2*2 + 4*4) = 64 * 21 = 1344 features on any grid >= 4x4
+        self.head = nn.Sequential(
+            nn.Linear(64 * 21, 64),
+            nn.GELU(),
+            nn.Dropout(0.2),
             nn.Linear(64, 1),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(x).squeeze(-1)  # Shape: (B,)
+        feat = self.conv(x)
+        p1 = F.adaptive_avg_pool2d(feat, 1).flatten(1)
+        p2 = F.adaptive_avg_pool2d(feat, 2).flatten(1)
+        p4 = F.adaptive_avg_pool2d(feat, 4).flatten(1)
+        return self.head(torch.cat([p1, p2, p4], dim=1)).squeeze(-1)  # Shape: (B,)
 
 
 def apply_d4(grid: np.ndarray, k_cw: int, flip_lr: bool) -> np.ndarray:
@@ -46,25 +58,33 @@ def to_one_hot(grid_2d: np.ndarray) -> torch.Tensor:
     return F.one_hot(t, num_classes=4).permute(2, 0, 1).float()  # (4, N, N)
 
 
+def make_trivial_negative(grid_size: int, rng: np.random.Generator) -> np.ndarray:
+    """Generates a boring 2x2 repeating tile or uniform board as a negative anchor."""
+    if rng.random() < TRIVIAL_UNIFORM_PROB:
+        return np.full((grid_size, grid_size), int(rng.integers(0, 4)), dtype=np.int64)
+    tile = rng.integers(0, 4, size=(2, 2), dtype=np.int64)
+    return np.tile(tile, (grid_size // 2 + 1, grid_size // 2 + 1))[:grid_size, :grid_size]
+
+
 class PairwiseDataset(Dataset):
-    def __init__(self, rows, augment_d4: bool = True, seed: int | None = None):
-        self.pairs = []
-        self.grid_sizes: list[int] = []
+    def __init__(
+        self,
+        pairs: list[tuple[np.ndarray, np.ndarray | None]],
+        augment_d4: bool = True,
+        seed: int | None = None,
+    ):
+        self.pairs = pairs
+        self.grid_sizes: list[int] = [int(win.shape[0]) for win, _ in pairs]
         self.augment_d4 = augment_d4
         self.rng = np.random.default_rng(seed)
-        for grid_size, cand_a, cand_b, winner in rows:
-            size = int(grid_size)
-            a = np.array(cand_a, dtype=np.int64).reshape(size, size)
-            b = np.array(cand_b, dtype=np.int64).reshape(size, size)
-            win_code = str(winner).strip().upper()
-            self.pairs.append((a, b) if win_code == "A" else (b, a))
-            self.grid_sizes.append(size)
 
     def __len__(self):
         return len(self.pairs)
 
     def __getitem__(self, idx):
         win, lose = self.pairs[idx]
+        if lose is None:
+            lose = make_trivial_negative(win.shape[0], self.rng)
         if self.augment_d4:
             k_cw = int(self.rng.integers(0, 4))
             flip_lr = bool(self.rng.integers(0, 2))
@@ -102,31 +122,85 @@ class GroupedSizeBatchSampler(Sampler[list[int]]):
         return sum((len(idxs) + self.batch_size - 1) // self.batch_size for idxs in self.buckets.values())
 
 
-def split_rows_stratified(rows: list, val_split: float, seed: int) -> tuple[list, list]:
+def parse_feedback_rows(rows: list) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Parses ml_feedback rows into clean (win, lose) pairs, skipping invalid or near-identical pairs."""
+    pairs: list[tuple[np.ndarray, np.ndarray]] = []
+    for grid_size, cand_a, cand_b, winner in rows:
+        size = int(grid_size)
+        win_code = str(winner).strip().upper() if winner is not None else ""
+        if win_code not in ("A", "B"):
+            continue
+        if len(cand_a) != size * size or len(cand_b) != size * size:
+            continue
+        a = np.array(cand_a, dtype=np.int64).reshape(size, size)
+        b = np.array(cand_b, dtype=np.int64).reshape(size, size)
+        # Skip near-identical pairs so single-cell fallback flips don't add label noise.
+        if int(np.sum(a != b)) <= MIN_PAIR_CELL_DIFF:
+            continue
+        pairs.append((a, b) if win_code == "A" else (b, a))
+    return pairs
+
+
+def load_statetb_anchors(cur, grid_sizes: list[int] | None = None) -> list[tuple[np.ndarray, None]]:
+    """Loads human-solved grids from statetb as positive anchors (negatives sampled dynamically)."""
+    anchors: list[tuple[np.ndarray, None]] = []
+    try:
+        if grid_sizes:
+            cur.execute(
+                """
+                SELECT grid_size, state FROM statetb
+                WHERE grid_size BETWEEN 4 AND 16 AND grid_size = ANY(%s)
+                ORDER BY id DESC LIMIT 500;
+                """,
+                (grid_sizes,),
+            )
+        else:
+            cur.execute(
+                "SELECT grid_size, state FROM statetb WHERE grid_size BETWEEN 4 AND 16 ORDER BY id DESC LIMIT 500;"
+            )
+        for grid_size, raw_state in cur.fetchall():
+            size = int(grid_size)
+            arr = json.loads(raw_state) if isinstance(raw_state, str) else raw_state
+            if not isinstance(arr, list) or len(arr) != size * size:
+                continue
+            # statetb stores 1..4; convert to 0..3
+            human_grid = np.clip(np.array(arr, dtype=np.int64) - 1, 0, 3).reshape(size, size)
+            anchors.append((human_grid, None))
+    except Exception as exc:
+        cur.connection.rollback()
+        print(f"Skipping statetb anchors ({exc})")
+    return anchors
+
+
+def split_rows_stratified(
+    pairs: list[tuple[np.ndarray, np.ndarray]],
+    val_split: float,
+    seed: int,
+) -> tuple[list[tuple[np.ndarray, np.ndarray]], list[tuple[np.ndarray, np.ndarray]]]:
     """Splits preference pairs into train/val while keeping each grid_size represented proportionally."""
     if val_split <= 0.0:
-        return list(rows), []
+        return list(pairs), []
 
     rng = np.random.default_rng(seed)
-    by_size: dict[int, list] = defaultdict(list)
-    for row in rows:
-        by_size[int(row[0])].append(row)
+    by_size: dict[int, list[tuple[np.ndarray, np.ndarray]]] = defaultdict(list)
+    for pair in pairs:
+        by_size[int(pair[0].shape[0])].append(pair)
 
-    train_rows: list = []
-    val_rows: list = []
+    train_pairs: list[tuple[np.ndarray, np.ndarray]] = []
+    val_pairs: list[tuple[np.ndarray, np.ndarray]] = []
     for size in sorted(by_size):
         group = list(by_size[size])
         perm = rng.permutation(len(group))
         if len(group) == 1:
-            train_rows.append(group[0])
+            train_pairs.append(group[0])
             continue
         n_val = max(1, min(len(group) - 1, int(round(len(group) * val_split))))
         for idx in perm[:n_val]:
-            val_rows.append(group[int(idx)])
+            val_pairs.append(group[int(idx)])
         for idx in perm[n_val:]:
-            train_rows.append(group[int(idx)])
+            train_pairs.append(group[int(idx)])
 
-    return train_rows, val_rows
+    return train_pairs, val_pairs
 
 
 def evaluate_reward_model(
@@ -165,6 +239,7 @@ def train_reward_model(
     grad_accum: int = 4,
     grid_sizes: list[int] | None = None,
     seed: int = 42,
+    include_statetb: bool = True,
 ):
     import psycopg
 
@@ -197,27 +272,35 @@ def train_reward_model(
                     LIMIT 10000;
                 """)
             rows = cur.fetchall()
+            anchors = load_statetb_anchors(cur, grid_sizes=grid_sizes) if include_statetb else []
 
+    fb_pairs = parse_feedback_rows(rows)
+    total_clean = len(fb_pairs) + len(anchors)
     size_counts: dict[int, int] = defaultdict(int)
-    for row in rows:
-        size_counts[int(row[0])] += 1
+    for win_grid, _ in fb_pairs:
+        size_counts[int(win_grid.shape[0])] += 1
     size_summary = ", ".join(f"{s}x{s}:{c}" for s, c in sorted(size_counts.items()))
-    print(f"Loaded {len(rows)} Stage 1 preference pairs from Neon ({size_summary}).")
-    if len(rows) < 20:
-        raise ValueError("Collect at least 20 pairs before training.")
+    print(
+        f"Loaded {len(rows)} ml_feedback rows ({len(fb_pairs)} clean: {size_summary})"
+        f" + {len(anchors)} statetb anchors ({total_clean} total train/val pairs)."
+    )
+    if total_clean < 20:
+        raise ValueError(f"Only {total_clean} clean pairs available; need at least 20 to train.")
 
     torch.manual_seed(seed)
-    train_rows, val_rows = split_rows_stratified(rows, val_split=val_split, seed=seed)
+    train_fb_pairs, val_pairs = split_rows_stratified(fb_pairs, val_split=val_split, seed=seed)
+    # Keep statetb anchors in train only so val metrics reflect real ml_feedback generalization.
+    train_pairs: list[tuple[np.ndarray, np.ndarray | None]] = list(train_fb_pairs) + list(anchors)
 
-    train_dataset = PairwiseDataset(train_rows, augment_d4=True, seed=seed)
+    train_dataset = PairwiseDataset(train_pairs, augment_d4=True, seed=seed)
     train_sampler = GroupedSizeBatchSampler(
         train_dataset.grid_sizes, batch_size=batch_size, shuffle=True, seed=seed
     )
     train_loader = DataLoader(train_dataset, batch_sampler=train_sampler)
 
     val_loader = None
-    if val_rows:
-        val_dataset = PairwiseDataset(val_rows, augment_d4=False)
+    if val_pairs:
+        val_dataset = PairwiseDataset(list(val_pairs), augment_d4=False)
         val_sampler = GroupedSizeBatchSampler(
             val_dataset.grid_sizes, batch_size=batch_size, shuffle=False, seed=seed
         )
@@ -226,7 +309,7 @@ def train_reward_model(
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = PatternRewardNet().to(device)
     model.train()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=5e-4, weight_decay=2e-2)
 
     best_val_loss = float("inf")
     best_state = copy.deepcopy(model.state_dict())
@@ -297,6 +380,7 @@ if __name__ == "__main__":
     parser.add_argument("--grad-accum", type=int, default=4)
     parser.add_argument("--grid-sizes", type=int, nargs="+", default=None)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--no-statetb", action="store_true")
     args = parser.parse_args()
 
     if not args.conn_str:
@@ -310,4 +394,5 @@ if __name__ == "__main__":
         grad_accum=args.grad_accum,
         grid_sizes=args.grid_sizes,
         seed=args.seed,
+        include_statetb=not args.no_statetb,
     )

@@ -15,7 +15,7 @@ import { createMobileNavController } from "../src/client/js/app/mobile-nav.ts";
 import { createStatsController } from "../src/client/js/app/stats.ts";
 import { createStatusToast } from "../src/client/js/app/status-toast.ts";
 import { getDailyProgress, recordDailyCompletion } from "../src/client/js/app/storage.ts";
-import { createMlArena, renderMonochromeGridSvg } from "../src/client/js/ml/arena.ts";
+import { createDefaultPairGenerator, createMlArena, renderMonochromeGridSvg } from "../src/client/js/ml/arena.ts";
 import { generatePuzzle } from "../src/client/js/ml/daily-puzzle.ts";
 import { createSeedState, decodeStateToGrid, growPattern } from "../src/client/js/ml/generator-nca.ts";
 import { loadSession } from "../src/client/js/ml/runtime.ts";
@@ -704,6 +704,10 @@ describe("createMlArena (jsdom)", () => {
     // Center 2x2 cells in 4x4 are indices 5, 6, 9, 10
     expect(seed[5]).toBe(1.0);
     expect(seed[0]).toBe(0);
+    expect(seed[12 * 16 + 5]).toBeCloseTo(0.5);
+    expect(seed[13 * 16 + 5]).toBeCloseTo(-0.5);
+    expect(seed[14 * 16 + 5]).toBeCloseTo(0.5);
+    expect(seed[15 * 16 + 5]).toBeCloseTo(-0.5);
 
     const logits = new Float32Array(16 * 4);
     // Cell 0 -> channel 0 (state 1), Cell 1 -> channel 1 (state 2), Cell 2 -> channel 2 (state 3), Cell 3 -> channel 3 (state 4)
@@ -737,12 +741,30 @@ describe("createMlArena (jsdom)", () => {
     expect(zeroStepResult.aborted).toBe(false);
     expect(zeroStepResult.grid).toHaveLength(16);
 
-    const deterministicRandomSeed = createSeedState(4, "random", () => 1.0, 0.25);
-    expect(deterministicRandomSeed[5]).toBeCloseTo(1.25);
+    const styleSamples = [0.0, 0.25, 0.75, 1.0];
+    let sampleIdx = 0;
+    const deterministicRandomSeed = createSeedState(
+      4,
+      "random",
+      () => styleSamples[sampleIdx++ % styleSamples.length],
+      0.25,
+    );
+    expect(deterministicRandomSeed[5]).toBeCloseTo(1.0);
+    expect(deterministicRandomSeed[12 * 16 + 5]).toBeCloseTo(-1.0);
+    expect(deterministicRandomSeed[13 * 16 + 5]).toBeCloseTo(-0.5);
+    expect(deterministicRandomSeed[14 * 16 + 5]).toBeCloseTo(0.5);
+    expect(deterministicRandomSeed[15 * 16 + 5]).toBeCloseTo(1.0);
     expect(() => createSeedState(0)).toThrow(RangeError);
     expect(() => createSeedState(4, "random", Math.random, -0.1)).toThrow(RangeError);
     expect(() => decodeStateToGrid(new Float32Array(4), 2)).toThrow(RangeError);
     await expect(growPattern({ gridSize: 4, steps: -1 })).rejects.toThrow(RangeError);
+
+    const generatePair = createDefaultPairGenerator();
+    const [candA, candB] = await generatePair(8);
+    expect(candA).toHaveLength(64);
+    expect(candB).toHaveLength(64);
+    const diffCount = candA.reduce((acc, cell, i) => acc + (cell !== candB[i] ? 1 : 0), 0);
+    expect(diffCount).toBeGreaterThan(1);
 
     const fetchSpy = vi
       .fn()

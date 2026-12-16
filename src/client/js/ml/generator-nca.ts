@@ -3,6 +3,8 @@ import { createFloatTensor, loadSession, type OrtInferenceSession } from "./runt
 export const DEFAULT_MODEL_URL = "/models/stage1_nca.onnx";
 export const NCA_CHANNELS = 16;
 const CHANNELS = NCA_CHANNELS;
+const BASE_IMPULSE_CHANNELS = 12;
+const CENTER_STYLE_VECTOR = [0.5, -0.5, 0.5, -0.5] as const;
 const DEFAULT_NOISE_SCALE = 0.35;
 
 export type SeedMode = "center" | "random";
@@ -38,8 +40,10 @@ function assertValidNoiseScale(noiseScale: number): void {
 
 /**
  * Builds the initial [1, 16, N, N] Float32Array seed tensor.
- * - 'center': deterministic center impulse (matches stage1_nca.py training)
- * - 'random': perturbed center impulse for generating varied candidates in the A/B Arena
+ * Channels 0..11 hold the center 2x2 spatial impulse (1.0), and channels 12..15
+ * hold a 4-element latent style vector z:
+ * - 'center': fixed deterministic style vector [0.5, -0.5, 0.5, -0.5]
+ * - 'random': 4 independent values sampled in [-1, 1] via rng
  */
 export function createSeedState(
   gridSize: number,
@@ -54,14 +58,21 @@ export function createSeedState(
   const data = new Float32Array(CHANNELS * area);
   const mid = Math.floor(gridSize / 2);
 
+  const styleVector: readonly number[] =
+    seedMode === "random"
+      ? [rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1]
+      : CENTER_STYLE_VECTOR;
+
   for (let c = 0; c < CHANNELS; c++) {
     const channelOffset = c * area;
+    const value =
+      c < BASE_IMPULSE_CHANNELS
+        ? 1.0
+        : styleVector[c - BASE_IMPULSE_CHANNELS] ?? 0.0;
     for (let r = mid - 1; r <= mid; r++) {
       for (let col = mid - 1; col <= mid; col++) {
         if (r >= 0 && r < gridSize && col >= 0 && col < gridSize) {
-          const idx = channelOffset + r * gridSize + col;
-          data[idx] =
-            seedMode === "random" ? 1.0 + (rng() - 0.5) * 2 * noiseScale : 1.0;
+          data[channelOffset + r * gridSize + col] = value;
         }
       }
     }

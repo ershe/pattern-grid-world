@@ -113,9 +113,13 @@ export function createDefaultPairGenerator(
       attempts++;
     }
 
-    if (arraysEqual(candidateA, candidateB) && candidateB.length > 0) {
-      candidateB = [...candidateB];
-      candidateB[0] = (candidateB[0] + 1) % 4;
+    if (arraysEqual(candidateA, candidateB)) {
+      let fallbackAttempts = 0;
+      do {
+        seedB = ++seedCounter;
+        candidateB = fallbackCandidate(gridSize, seedB * 2654435761 + gridSize * 97);
+        fallbackAttempts++;
+      } while (arraysEqual(candidateA, candidateB) && fallbackAttempts < 8);
     }
 
     return [candidateA, candidateB];

@@ -56,10 +56,43 @@ def evaluate_grid(grid: np.ndarray) -> dict:
     probs = counts[counts > 0]
     entropy = float(-np.sum(probs * np.log2(probs)) / 2.0)
 
-    # Penalize trivial 2x2 periodic tiling if we want macro-complexity
-    is_2x2 = np.all(grid == grid[np.arange(grid.shape[0])[:, None] % 2,
-                                 np.arange(grid.shape[1])[None, :] % 2])
-    tiling_penalty = 0.25 if is_2x2 else 0.0
+    # Penalize trivial 2x2 periodic tiling or quadrant copy-paste repetition
+    is_2x2 = bool(
+        np.all(
+            grid
+            == grid[
+                np.arange(grid.shape[0])[:, None] % 2,
+                np.arange(grid.shape[1])[None, :] % 2,
+            ]
+        )
+    )
+    n_rows, n_cols = grid.shape
+    is_quadrant_copy = False
+    if n_rows >= 4 and n_rows == n_cols and n_rows % 2 == 0:
+        half = n_rows // 2
+        q_tl = grid[:half, :half]
+        is_quadrant_copy = bool(
+            np.array_equal(q_tl, grid[:half, half:])
+            and np.array_equal(q_tl, grid[half:, :half])
+        )
+    tiling_penalty = 0.35 if (is_2x2 or is_quadrant_copy) else 0.0
+
+    # Macro-cohesion: fraction of adjacent pairs joining cleanly along shared flat edges
+    if n_cols > 1:
+        right_facing = (grid[:, :-1] == 1) | (grid[:, :-1] == 2)  # TR or BR
+        left_facing = (grid[:, 1:] == 0) | (grid[:, 1:] == 3)    # TL or BL
+        horiz_joins = float(np.mean(right_facing & left_facing))
+    else:
+        horiz_joins = 0.0
+
+    if n_rows > 1:
+        bottom_facing = (grid[:-1, :] == 2) | (grid[:-1, :] == 3)  # BR or BL
+        top_facing = (grid[1:, :] == 0) | (grid[1:, :] == 1)       # TL or TR
+        vert_joins = float(np.mean(bottom_facing & top_facing))
+    else:
+        vert_joins = 0.0
+
+    macro_cohesion = 0.5 * (horiz_joins + vert_joins)
 
     # 3. Behavioral Descriptor: fraction of balanced 2x2 spin-ice vertices (pinwheels/diamonds)
     dx = DIODE_DX[grid]
@@ -68,11 +101,18 @@ def evaluate_grid(grid: np.ndarray) -> dict:
     vy = dy[:-1, :-1] + dy[:-1, 1:] + dy[1:, :-1] + dy[1:, 1:]
     vertex_balance = float(np.mean((vx == 0) & (vy == 0)))
 
-    fitness = (0.65 * continuous_sym) + (0.35 * entropy) + (0.15 * (sym_class > 0)) - tiling_penalty
+    fitness = (
+        (0.50 * continuous_sym)
+        + (0.25 * entropy)
+        + (0.25 * macro_cohesion)
+        + (0.15 * (sym_class > 0))
+        - tiling_penalty
+    )
 
     return {
         "fitness": fitness,
         "sym_class": sym_class,            # Axis 1 of MAP-Elites (0..5)
         "vertex_balance": vertex_balance,  # Axis 2 of MAP-Elites (0.0..1.0)
         "entropy": entropy,
+        "macro_cohesion": macro_cohesion,
     }

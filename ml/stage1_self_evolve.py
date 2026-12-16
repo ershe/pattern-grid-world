@@ -2,12 +2,15 @@ import argparse
 import os
 import numpy as np
 import torch
-from stage1_nca import PatternNCA, make_seed, mutate_model
+from stage1_nca import PatternNCA, STYLE_DIM, load_reward_model, make_seed, mutate_model
 from symmetry_oracle import evaluate_grid
+from train_reward import PatternRewardNet, to_one_hot
 
 ARCHIVE_FILENAME = "stage1_archive.pt"
 BEST_WEIGHTS_FILENAME = "stage1_nca_best.pt"
 TOTAL_NICHES = 30
+NUM_STYLE_SAMPLES = 3
+STYLE_DIVERSITY_WEIGHT = 0.25
 INITIAL_SEED_SIGMA = 0.05
 FINE_MUTATION_SIGMA = 0.015
 COARSE_MUTATION_SIGMA = 0.055
@@ -39,41 +42,69 @@ def compute_novelty(grid: np.ndarray, archive: dict) -> float:
 
 def evaluate_multiscale(
     model: PatternNCA,
-    seeds: dict[int, torch.Tensor],
+    grid_sizes: list[int],
     steps: int,
     archive: dict,
+    device: str,
+    rng: np.random.Generator,
+    reward_model: PatternRewardNet | None = None,
 ) -> tuple[float, float, int, float, np.ndarray]:
     """
-    Evaluates the NCA across multiple grid sizes so it learns size-agnostic
-    local rules, and computes primary-grid novelty against the current archive.
+    Evaluates the NCA across multiple grid sizes and 3 random latent style vectors z,
+    blending mathematical fitness with optional RLHF preference and a style-diversity bonus.
     """
-    per_size_fitness: list[float] = []
-    primary_metrics: dict | None = None
-    primary_grid: np.ndarray | None = None
+    per_run_fitness: list[float] = []
+    primary_size = grid_sizes[0]
+    primary_runs: list[tuple[dict, np.ndarray]] = []
+
+    z_vectors = [
+        torch.from_numpy(rng.uniform(-1.0, 1.0, size=STYLE_DIM).astype(np.float32)).to(device)
+        for _ in range(NUM_STYLE_SAMPLES)
+    ]
 
     with torch.no_grad():
-        for size, seed in seeds.items():
-            # Give larger grids slightly more growth steps so signals reach the edges.
-            run_steps = steps if size <= 8 else steps + 8
-            logits = model(seed, steps=run_steps)
-            grid = logits.argmax(dim=1).squeeze(0).cpu().numpy()
-            metrics = evaluate_grid(grid)
-            per_size_fitness.append(metrics["fitness"])
+        for z in z_vectors:
+            for size in grid_sizes:
+                seed = make_seed(size, device=device, z=z)
+                # Give larger grids slightly more growth steps so signals reach the edges.
+                run_steps = steps if size <= 8 else steps + 8
+                logits = model(seed, steps=run_steps)
+                grid = logits.argmax(dim=1).squeeze(0).cpu().numpy()
+                metrics = evaluate_grid(grid)
+                per_run_fitness.append(metrics["fitness"])
 
-            if primary_metrics is None:
-                primary_metrics = metrics
-                primary_grid = grid
+                if size == primary_size:
+                    primary_runs.append((metrics, grid))
 
-    assert primary_metrics is not None and primary_grid is not None
-    base_fitness = float(np.mean(per_size_fitness))
-    novelty = compute_novelty(primary_grid, archive)
+        mean_math_fitness = float(np.mean(per_run_fitness))
+        best_primary_metrics, best_primary_grid = max(
+            primary_runs, key=lambda item: item[0]["fitness"]
+        )
+        primary_grids = [grid for _, grid in primary_runs]
+
+        pair_diffs = [
+            float(np.mean(primary_grids[i] != primary_grids[j]))
+            for i in range(len(primary_grids))
+            for j in range(i + 1, len(primary_grids))
+        ]
+        style_diversity = float(np.mean(pair_diffs)) if pair_diffs else 0.0
+
+        if reward_model is not None:
+            one_hots = torch.stack([to_one_hot(g) for g in primary_grids]).to(device)
+            mean_human_score = float(torch.sigmoid(reward_model(one_hots)).mean().item())
+            blended_fitness = 0.5 * mean_math_fitness + 0.5 * mean_human_score
+        else:
+            blended_fitness = mean_math_fitness
+
+    total_fitness = blended_fitness + STYLE_DIVERSITY_WEIGHT * style_diversity
+    novelty = compute_novelty(best_primary_grid, archive)
 
     return (
-        base_fitness,
+        total_fitness,
         novelty,
-        primary_metrics["sym_class"],
-        primary_metrics["vertex_balance"],
-        primary_grid,
+        best_primary_metrics["sym_class"],
+        best_primary_metrics["vertex_balance"],
+        best_primary_grid,
     )
 
 
@@ -113,6 +144,7 @@ def run_self_evolution(
     save_dir: str,
     checkpoint_every: int = 500,
     seed: int | None = None,
+    reward_weights: str | None = None,
 ) -> None:
     if generations <= 0:
         raise ValueError("generations must be > 0")
@@ -126,6 +158,12 @@ def run_self_evolution(
     if seed is not None:
         torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
+
+    reward_model = load_reward_model(reward_weights, device)
+    if reward_model is not None:
+        print(f"Loaded RLHF reward model from {reward_weights} (50/50 blend).")
+    elif reward_weights:
+        print(f"Reward weights not found at {reward_weights}; running unguided evolution.")
 
     archive_path = os.path.join(save_dir, ARCHIVE_FILENAME)
     if os.path.exists(archive_path):
@@ -142,8 +180,6 @@ def run_self_evolution(
         stagnant_gens = 0
         print("Starting fresh self-contained evolutionary archive.")
 
-    seeds = {size: make_seed(size, device=device) for size in grid_sizes}
-
     for i in range(1, generations + 1):
         gen = start_gen + i
         stagnation_boost = STAGNATION_BOOST if stagnant_gens > STAGNATION_THRESHOLD else 1.0
@@ -153,10 +189,8 @@ def run_self_evolution(
             candidate = mutate_model(PatternNCA().to(device), sigma=INITIAL_SEED_SIGMA)
         else:
             keys = list(archive.keys())
-            if rng.random() < 0.5:
-                parent_key = max(keys, key=lambda k: archive[k]["fitness"])
-            else:
-                parent_key = keys[int(rng.integers(len(keys)))]
+            # Sample uniformly across filled niches so all behavioral regions keep exploring.
+            parent_key = keys[int(rng.integers(len(keys)))]
 
             parent = PatternNCA().to(device)
             parent.load_state_dict(archive[parent_key]["weights"])
@@ -165,7 +199,7 @@ def run_self_evolution(
             candidate = mutate_in_place(parent, sigma=base_sigma * stagnation_boost)
 
         base_fitness, novelty, sym_class, vertex_balance, grid = evaluate_multiscale(
-            candidate, seeds, steps, archive
+            candidate, grid_sizes, steps, archive, device, rng, reward_model=reward_model
         )
         texture_bin = min(4, int(vertex_balance * 5))
         cell_key = (sym_class, texture_bin)
@@ -211,6 +245,7 @@ if __name__ == "__main__":
     parser.add_argument("--save-dir", type=str, default="ml/checkpoints")
     parser.add_argument("--checkpoint-every", type=int, default=500)
     parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--reward-weights", type=str, default=None)
     args = parser.parse_args()
 
     run_self_evolution(
@@ -221,4 +256,5 @@ if __name__ == "__main__":
         args.save_dir,
         args.checkpoint_every,
         args.seed,
+        args.reward_weights,
     )

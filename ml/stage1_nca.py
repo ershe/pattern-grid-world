@@ -31,11 +31,34 @@ class PatternNCA(nn.Module):
         return x[:, :4, :, :]  # Return the 4 HST orientation logits
 
 
-def make_seed(grid_size: int, channels: int = 16, device: str = "cpu") -> torch.Tensor:
-    """Starts with a deterministic center impulse so the NCA grows outward."""
+STYLE_DIM = 4
+BASE_IMPULSE_CHANNELS = 12
+
+
+def make_seed(
+    grid_size: int,
+    channels: int = 16,
+    device: str = "cpu",
+    z: torch.Tensor | None = None,
+    rng: np.random.Generator | None = None,
+) -> torch.Tensor:
+    """Starts with a center impulse (ch 0..11) and a 4D latent style seed (ch 12..15)."""
     x = torch.zeros((1, channels, grid_size, grid_size), device=device)
     mid = grid_size // 2
-    x[:, :, mid - 1 : mid + 1, mid - 1 : mid + 1] = 1.0
+    r0, r1 = max(0, mid - 1), min(grid_size, mid + 1)
+    x[:, :BASE_IMPULSE_CHANNELS, r0:r1, r0:r1] = 1.0
+    if channels > BASE_IMPULSE_CHANNELS:
+        if z is None:
+            if rng is not None:
+                z_arr = rng.uniform(-1.0, 1.0, size=STYLE_DIM).astype(np.float32)
+                z_tensor = torch.from_numpy(z_arr).to(device=device)
+            else:
+                z_tensor = torch.empty(STYLE_DIM, device=device).uniform_(-1.0, 1.0)
+        else:
+            z_tensor = z.to(device=device, dtype=torch.float32).flatten()
+        x[:, BASE_IMPULSE_CHANNELS : BASE_IMPULSE_CHANNELS + STYLE_DIM, r0:r1, r0:r1] = (
+            z_tensor.view(1, STYLE_DIM, 1, 1)
+        )
     return x
 
 
